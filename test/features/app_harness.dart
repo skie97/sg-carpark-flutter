@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hdb_carpark/app.dart';
@@ -107,6 +109,7 @@ class AppUnderTest {
 
 /// Pumps the real app at [location] with every I/O boundary faked.
 /// [storedPreferences] seeds shared preferences as if from an earlier run.
+/// [userLocation] defaults to permission denied, so distances are hidden.
 Future<AppUnderTest> pumpCarparkApp(
   WidgetTester tester, {
   required String location,
@@ -114,6 +117,8 @@ Future<AppUnderTest> pumpCarparkApp(
   LiveSnapshot? halfHourAgo,
   List<CarparkInfo>? directory,
   Map<String, Object> storedPreferences = const {},
+  FutureOr<UserLocation> Function()? userLocation,
+  DateTime Function()? clock,
 }) async {
   SharedPreferencesAsyncPlatform.instance =
       InMemorySharedPreferencesAsync.withData(storedPreferences);
@@ -124,14 +129,18 @@ Future<AppUnderTest> pumpCarparkApp(
   final scheduler = FakeAlertScheduler();
   final container = ProviderContainer(
     overrides: [
-      clockProvider.overrideWithValue(() => testNow),
+      clockProvider.overrideWithValue(clock ?? () => testNow),
       liveAvailabilitySourceProvider.overrideWithValue(source),
       carparkDirectoryProvider.overrideWith(
         (_) async => {
           for (final c in directory ?? [be12, be14, he12]) c.number: c,
         },
       ),
-      userLocationProvider.overrideWith((_) async => null),
+      userLocationProvider.overrideWith(
+        (_) =>
+            userLocation?.call() ??
+            const LocationUnavailable(LocationProblem.notAllowed),
+      ),
       lowLotAlertSchedulerProvider.overrideWithValue(scheduler),
       initialLocationProvider.overrideWithValue(location),
     ],

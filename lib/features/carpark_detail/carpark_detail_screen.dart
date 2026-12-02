@@ -91,6 +91,7 @@ class _Detail extends ConsumerWidget {
             ),
           ],
         ),
+        actions: const [_RefreshButton()],
       ),
       body: Column(
         children: [
@@ -357,7 +358,6 @@ class _ActionsRow extends ConsumerWidget {
     final saved =
         ref.watch(savedCarparksProvider).value?.any((s) => s.number == info.number) ??
         false;
-    final fetching = ref.watch(liveFeedProvider.select((f) => f.fetching));
     return Row(
       children: [
         Expanded(
@@ -376,27 +376,8 @@ class _ActionsRow extends ConsumerWidget {
             label: const Text('Directions'),
           ),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: fetching ? null : () => _refresh(context, ref),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Refresh'),
-          ),
-        ),
       ],
     );
-  }
-
-  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
-    final before = ref.read(liveFeedProvider).current?.takenAt;
-    await ref.read(liveFeedProvider.notifier).refresh();
-    if (!context.mounted) return;
-    if (ref.read(liveFeedProvider).current?.takenAt == before) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Up to date — live data refreshes every minute')),
-      );
-    }
   }
 
   Future<void> _openDirections(BuildContext context, LatLng destination) async {
@@ -411,6 +392,33 @@ class _ActionsRow extends ConsumerWidget {
     if (!opened && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Couldn’t open a maps app')),
+      );
+    }
+  }
+}
+
+/// Asks the shared feed for a new snapshot. The feed still allows only one
+/// live call a minute, so an early tap says the data is already current.
+class _RefreshButton extends ConsumerWidget {
+  const _RefreshButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fetching = ref.watch(liveFeedProvider.select((f) => f.fetching));
+    return IconButton(
+      tooltip: 'Refresh',
+      icon: const Icon(Icons.refresh),
+      onPressed: fetching ? null : () => _refresh(context, ref),
+    );
+  }
+
+  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+    final before = ref.read(liveFeedProvider).current?.takenAt;
+    await ref.read(liveFeedProvider.notifier).refresh();
+    if (!context.mounted) return;
+    if (ref.read(liveFeedProvider).current?.takenAt == before) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Up to date — live data refreshes every minute')),
       );
     }
   }

@@ -156,14 +156,14 @@ class _Results extends ConsumerWidget {
             : const CircularProgressIndicator(),
       );
     }
-    final results = searchCarparks(carparks.values, query, mode);
+    final location = ref.watch(userLocationProvider).value?.pointIfKnown;
+    final results = searchCarparks(carparks.values, query, mode, near: location);
     if (results.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Text('No carparks match “${query.trim()}”'),
       );
     }
-    final location = ref.watch(userLocationProvider).value;
     return ListView.builder(
       itemCount: results.length.clamp(0, SearchScreen.maximumResults),
       itemBuilder: (_, index) => CarparkRow(

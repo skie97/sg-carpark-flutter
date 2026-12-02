@@ -36,11 +36,16 @@ class CarparkApp extends ConsumerWidget {
   }
 }
 
-/// Refreshes the shared live feed every minute while the app is in the
-/// foreground, and right away when it returns to the foreground. The feed
-/// itself enforces the one-call-a-minute limit, so an early tick is harmless.
+/// Keeps the shared live feed fresh while the app is in the foreground, and
+/// refreshes right away when it returns. The feed enforces the
+/// one-call-a-minute limit; this only offers it chances.
 class LiveFeedPolling extends ConsumerStatefulWidget {
   const LiveFeedPolling({super.key, required this.child});
+
+  /// Well under the feed's one-minute window. A 60 s timer raced the window:
+  /// ticks landing a few ms early were refused, so fetches came every 2 min.
+  /// With 15 s ticks a fetch happens 60–75 s apart; extra ticks are no-ops.
+  static const tick = Duration(seconds: 15);
 
   final Widget child;
 
@@ -67,7 +72,7 @@ class _LiveFeedPollingState extends ConsumerState<LiveFeedPolling> {
     _stop();
     unawaited(ref.read(liveFeedProvider.notifier).refresh());
     _timer = Timer.periodic(
-      LiveFeedNotifier.minimumInterval,
+      LiveFeedPolling.tick,
       (_) => unawaited(ref.read(liveFeedProvider.notifier).refresh()),
     );
   }

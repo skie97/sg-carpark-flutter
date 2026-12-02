@@ -31,42 +31,21 @@ const _nearestCount = 20;
 
 /// Map of carpark pins coloured by free lots, filter chips, and a sheet of
 /// the nearest carparks.
-class FindMapScreen extends ConsumerWidget {
+///
+/// The map shows at once (central Singapore) and moves to the user when their
+/// location arrives, so a slow first fix never blocks it.
+class FindMapScreen extends ConsumerStatefulWidget {
   const FindMapScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final location = ref.watch(userLocationProvider);
-    // Wait for the location so the map opens centred on the user.
-    if (location.isLoading) {
-      return const Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Finding your location…'),
-            ],
-          ),
-        ),
-      );
-    }
-    return _FindMap(userLocation: location.value);
-  }
+  ConsumerState<FindMapScreen> createState() => _FindMapState();
 }
 
-class _FindMap extends ConsumerStatefulWidget {
-  const _FindMap({required this.userLocation});
+class _FindMapState extends ConsumerState<FindMapScreen> {
+  static const _locatedZoom = 16.0;
 
-  final LatLng? userLocation;
-
-  @override
-  ConsumerState<_FindMap> createState() => _FindMapState();
-}
-
-class _FindMapState extends ConsumerState<_FindMap> {
   final _map = MapController();
+  var _mapReady = false;
 
   @override
   void dispose() {
@@ -74,8 +53,25 @@ class _FindMapState extends ConsumerState<_FindMap> {
     super.dispose();
   }
 
+  /// Centres on the user once the map can move. Covers a location that
+  /// arrives after the first build but before the map is ready.
+  void _onMapReady() {
+    _mapReady = true;
+    final point = ref.read(userLocationProvider).value?.pointIfKnown;
+    if (point != null) _map.move(point, _locatedZoom);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(userLocationProvider, (previous, next) {
+      final point = next.value?.pointIfKnown;
+      if (_mapReady && point != null && point != previous?.value?.pointIfKnown) {
+        _map.move(point, _locatedZoom);
+      }
+    });
+
+    final location = ref.watch(userLocationProvider).value;
+    final userPoint = location?.pointIfKnown;
     final filters = ref.watch(findFiltersProvider);
     final snapshot = ref.watch(liveFeedProvider.select((f) => f.current));
     final now = ref.watch(clockProvider)();
@@ -85,8 +81,16 @@ class _FindMapState extends ConsumerState<_FindMap> {
         if (filters.matches(carpark, snapshot?.availabilityOf(carpark.number)))
           carpark,
     ];
-    final userLocation = widget.userLocation;
-    final centre = userLocation ?? singaporeCentre;
+    final sheetTitle = switch (location) {
+      null => 'Finding your location…',
+      Located() => 'Nearest carparks',
+      LocationUnavailable(:final problem) =>
+        '${switch (problem) {
+          LocationProblem.servicesOff => 'Location is off',
+          LocationProblem.notAllowed => 'Location not allowed',
+          LocationProblem.noFix => 'Can’t find you yet',
+        }} — near central Singapore',
+    };
 
     return Scaffold(
       body: Stack(
@@ -94,14 +98,15 @@ class _FindMapState extends ConsumerState<_FindMap> {
           FlutterMap(
             mapController: _map,
             options: MapOptions(
-              initialCenter: centre,
-              initialZoom: userLocation == null ? 12 : 16,
+              initialCenter: userPoint ?? singaporeCentre,
+              initialZoom: userPoint == null ? 12 : _locatedZoom,
               minZoom: 11,
               maxZoom: 19,
               cameraConstraint: CameraConstraint.containCenter(bounds: _singaporeBounds),
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
+              onMapReady: _onMapReady,
             ),
             children: [
               // DEBT: OSM's public tiles are for light use only (tile usage
@@ -122,11 +127,11 @@ class _FindMapState extends ConsumerState<_FindMap> {
                   builder: (_, markers) => _ClusterBubble(count: markers.length),
                 ),
               ),
-              if (userLocation != null)
+              if (userPoint != null)
                 MarkerLayer(
                   markers: [
                     Marker(
-                      point: userLocation,
+                      point: userPoint,
                       width: 22,
                       height: 22,
                       child: const _UserDot(),
@@ -135,13 +140,16 @@ class _FindMapState extends ConsumerState<_FindMap> {
                 ),
             ],
           ),
+          const _StatusBarScrim(),
           SafeArea(
             child: Column(
               children: [
                 _SearchBar(
                   onLocate: () {
+                    if (userPoint != null) _map.move(userPoint, _locatedZoom);
+                    // Ask again; the listener above moves the map if the
+                    // user has moved. The map stays mounted meanwhile.
                     ref.invalidate(userLocationProvider);
-                    if (userLocation != null) _map.move(userLocation, 16);
                   },
                 ),
                 const _FilterChips(),
@@ -151,8 +159,9 @@ class _FindMapState extends ConsumerState<_FindMap> {
           ),
           _NearestSheet(
             carparks: visible,
-            from: centre,
-            hasUserLocation: userLocation != null,
+            from: userPoint ?? singaporeCentre,
+            measureDistance: userPoint != null,
+            title: sheetTitle,
           ),
         ],
       ),
@@ -239,6 +248,28 @@ class _Pin extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps status-bar icons readable over the map.
+class _StatusBarScrim extends StatelessWidget {
+  const _StatusBarScrim();
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    return IgnorePointer(
+      child: Container(
+        height: MediaQuery.viewPaddingOf(context).top + 12,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [surface.withValues(alpha: 0.9), surface.withValues(alpha: 0)],
           ),
         ),
       ),
@@ -393,12 +424,18 @@ class _NearestSheet extends StatelessWidget {
   const _NearestSheet({
     required this.carparks,
     required this.from,
-    required this.hasUserLocation,
+    required this.measureDistance,
+    required this.title,
   });
 
   final List<CarparkInfo> carparks;
+
+  /// Carparks are sorted by distance from here.
   final LatLng from;
-  final bool hasUserLocation;
+
+  /// Show distances only when [from] is the user, not the fallback centre.
+  final bool measureDistance;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -436,12 +473,7 @@ class _NearestSheet extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      hasUserLocation
-                          ? 'Nearest carparks'
-                          : 'Location off — near central Singapore',
-                      style: text.titleMedium,
-                    ),
+                    child: Text(title, style: text.titleMedium),
                   ),
                   // Tile attribution lives here because the sheet covers the
                   // map's bottom edge; OSM requires it to stay visible.
@@ -462,7 +494,7 @@ class _NearestSheet extends StatelessWidget {
             for (final carpark in nearest.take(_nearestCount))
               CarparkRow(
                 carpark: carpark,
-                from: hasUserLocation ? from : null,
+                from: measureDistance ? from : null,
                 onTap: () => context.push(Routes.carpark(carpark.number)),
               ),
           ],

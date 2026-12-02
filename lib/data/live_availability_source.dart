@@ -1,9 +1,8 @@
 /// Fetches live carpark availability snapshots from data.gov.sg.
 library;
 
-import 'dart:developer' as developer;
-
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/config.dart';
@@ -40,8 +39,10 @@ abstract interface class LiveAvailabilitySource {
   Future<LiveSnapshot> fetch({DateTime? at});
 }
 
-/// data.gov.sg v1 implementation. Every request is logged (method, query,
-/// status) so the one-live-call-per-minute rule can be checked in the console.
+/// data.gov.sg v1 implementation. Every request is logged as one line
+/// (`carpark-api GET live → 200 in 640 ms`) with debugPrint, which shows in the
+/// `flutter run` console and `adb logcat`, so the one-live-call-per-minute rule
+/// and failure reasons can be checked on a device.
 class DataGovSgLiveAvailabilitySource implements LiveAvailabilitySource {
   DataGovSgLiveAvailabilitySource([Dio? dio])
     : _dio =
@@ -57,13 +58,33 @@ class DataGovSgLiveAvailabilitySource implements LiveAvailabilitySource {
             ),
           ) {
     _dio.interceptors.add(
-      LogInterceptor(
-        request: true,
-        requestHeader: false,
-        responseHeader: false,
-        logPrint: (line) => developer.log('$line', name: 'carpark-api'),
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          options.extra['startedAt'] = DateTime.now();
+          handler.next(options);
+        },
+        onResponse: (response, handler) {
+          _logRequest(response.requestOptions, '${response.statusCode}');
+          handler.next(response);
+        },
+        onError: (error, handler) {
+          _logRequest(
+            error.requestOptions,
+            error.response?.statusCode?.toString() ?? error.type.name,
+          );
+          handler.next(error);
+        },
       ),
     );
+  }
+
+  static void _logRequest(RequestOptions options, String outcome) {
+    final startedAt = options.extra['startedAt'];
+    final elapsed = startedAt is DateTime
+        ? ' in ${DateTime.now().difference(startedAt).inMilliseconds} ms'
+        : '';
+    final which = options.queryParameters['date_time'] ?? 'live';
+    debugPrint('carpark-api GET $which → $outcome$elapsed');
   }
 
   final Dio _dio;

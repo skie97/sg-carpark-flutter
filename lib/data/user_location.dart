@@ -10,19 +10,54 @@ import 'package:latlong2/latlong.dart';
 /// Where the map opens when the user's location is unavailable.
 const singaporeCentre = LatLng(1.3521, 103.8198);
 
-/// The user's location, or null when it is unavailable: location services are
-/// off, permission is denied, or no fix arrives in time. Callers fall back to
-/// [singaporeCentre] and hide distances. Not retried automatically: the user
-/// changes those conditions, and invalidating the provider asks again.
-final userLocationProvider = FutureProvider<LatLng?>((_) async {
-  if (!await Geolocator.isLocationServiceEnabled()) return null;
+/// Either where the user is, or why that isn't known.
+sealed class UserLocation {
+  const UserLocation();
+
+  /// The point when [Located]; null otherwise.
+  LatLng? get pointIfKnown => switch (this) {
+    Located(:final point) => point,
+    LocationUnavailable() => null,
+  };
+}
+
+final class Located extends UserLocation {
+  const Located(this.point);
+
+  final LatLng point;
+}
+
+enum LocationProblem {
+  /// Location services are switched off on the device.
+  servicesOff,
+
+  /// The user denied permission, now or permanently.
+  notAllowed,
+
+  /// Allowed, but no fix arrived in time (common right after boot).
+  noFix,
+}
+
+final class LocationUnavailable extends UserLocation {
+  const LocationUnavailable(this.problem);
+
+  final LocationProblem problem;
+}
+
+/// The user's location. Never fails: every reason it can't be had is a
+/// [LocationUnavailable]. Not retried automatically; invalidating the provider
+/// (the map's "My location" button) asks again.
+final userLocationProvider = FutureProvider<UserLocation>((_) async {
+  if (!await Geolocator.isLocationServiceEnabled()) {
+    return const LocationUnavailable(LocationProblem.servicesOff);
+  }
   var permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.denied) {
     permission = await Geolocator.requestPermission();
   }
   if (permission == LocationPermission.denied ||
       permission == LocationPermission.deniedForever) {
-    return null;
+    return const LocationUnavailable(LocationProblem.notAllowed);
   }
   try {
     final position =
@@ -30,13 +65,14 @@ final userLocationProvider = FutureProvider<LatLng?>((_) async {
         await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 8),
+            // The map no longer waits for this, so allow a slow first fix.
+            timeLimit: Duration(seconds: 20),
           ),
         );
-    return LatLng(position.latitude, position.longitude);
+    return Located(LatLng(position.latitude, position.longitude));
   } on TimeoutException {
-    return null;
+    return const LocationUnavailable(LocationProblem.noFix);
   } on LocationServiceDisabledException {
-    return null;
+    return const LocationUnavailable(LocationProblem.servicesOff);
   }
 }, retry: (_, _) => null);

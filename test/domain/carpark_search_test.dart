@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hdb_carpark/domain/carpark_search.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'carpark_fixtures.dart';
 
@@ -57,6 +58,35 @@ void main() {
       'BE1',
       'BE12',
     ]);
+  });
+
+  test('should_order_street_matches_by_distance_when_location_known', () {
+    final here = const LatLng(1.3330, 103.9330);
+    final streets = [
+      carpark('FAR', address: 'BLK 1 BEDOK NORTH RD', location: const LatLng(1.3400, 103.9330)),
+      carpark('NEAR', address: 'BLK 9 BEDOK NORTH ST', location: const LatLng(1.3335, 103.9330)),
+      carpark('MID', address: 'BLK 5 BEDOK NORTH AVE', location: const LatLng(1.3360, 103.9330)),
+    ];
+
+    final results = searchCarparks(streets, 'bedok north', SearchMode.street, near: here);
+
+    expect(numbers(results), ['NEAR', 'MID', 'FAR']);
+  });
+
+  test('should_keep_number_matches_in_number_order_when_location_known', () {
+    final list = [
+      carpark('BE12', location: const LatLng(1.30, 103.80)),
+      carpark('BE1', location: const LatLng(1.40, 103.90)),
+    ];
+
+    final results = searchCarparks(
+      list,
+      'BE1',
+      SearchMode.carparkNumber,
+      near: const LatLng(1.30, 103.80),
+    );
+
+    expect(numbers(results), ['BE1', 'BE12']);
   });
 
   test('should_return_nothing_for_blank_query', () {

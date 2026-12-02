@@ -7,6 +7,47 @@ The screens are described in full below, so the build doesn't depend on opening 
 
 ---
 
+## Status (updated 2026-12-02)
+
+**All four phase 1 screens are built, pass 108 tests (`flutter analyze` clean), and run on an Android 15 emulator. Phase 1 is not done:** the items under "Not done yet" are still open.
+
+### Checked on the emulator (`hdbcarpark_p8_api35`, Pixel 8, API 35)
+- Find: the map shows right away (central Singapore), then moves to the user when location arrives. It has clustered pins, filter chips, and a sheet of the nearest carparks with distances. If there's no location, the sheet says why (off / not allowed / no fix yet).
+- Detail: live lots, fill bar, motorcycle lots, "Updated hh:mm" (SGT), 30-min trend, static info, Save / Directions, and Refresh in the app bar.
+- Search: `bedok north` (street) and `BE1` (carpark number) both return live results.
+- Saved: live counts, trend, alert switch, and an edit sheet (nickname, alert level, remove). The notification permission prompt appears when the first alert is turned on.
+- Dark mode. Polling is one live call (plus its 30-min-ago call) every ~60–75 s in the foreground, and none in the background. Every request is logged as `carpark-api GET … → status in N ms` (see `adb logcat -s flutter`).
+
+### Not done yet
+1. **The low-lots notification has never been seen firing.** The background job runs (WorkManager logs it, and it fetches), but the run that should fire an alert (B41: 21 free, alert level 25) hadn't come round yet. Periodic work can't be forced early with `cmd jobscheduler run`, so wait for the 15-min period.
+2. The street-search sort by distance (added after the last device run) hasn't been looked at on the device.
+3. Weekly refresh of the carpark info while the app runs (today it only changes when `tool/build_carparks_json.dart` is re-run). The optional 5-minute bars on the detail screen.
+4. iOS has never been built. `ios/Runner/AppDelegate.swift`'s WorkManager setup is unverified.
+5. Before release: replace OpenStreetMap's public tiles (light use only), and confirm the data.gov.sg API-key header name.
+
+All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
+
+### What checking the API found (answers to §7)
+- **v1 works** with and without `date_time`, including past times. **The v2 endpoint (`api-open.data.gov.sg/v2/real-time/api/carpark-availability`) returns 404**, so the app uses v1. Responses carry no rate-limit headers.
+- **§2's merge rule ("keep the latest `update_datetime`") would lose data.** A carpark number can appear twice, with car lots in one entry and motorcycle/heavy lots in the other (seen: C14M). The app merges per carpark *and lot type*, keeping the latest of each.
+- `lots_available` can exceed `total_lots` (seen: A88 motorcycles, 64 of 46), so ratios are capped at 100%. Unknown lot types (`S`) are ignored.
+- `update_datetime` has no timezone; it is Singapore time.
+- Metadata: 2,276 rows, with the field names as listed in §2. 2,000 of the ~2,010 live carparks join to it; the other ~10 have no location.
+- **§6's examples assume `BE` = Bedok, but BE carparks are in Bishan.** `BE1` still matches by prefix (BE10–BE19). The Bedok North carparks are B27, B28, B40 and so on.
+
+### Choices that differ from §4
+- JSON is parsed by hand instead of with `freezed`/`json_serializable`: the shapes are tiny and need defensive parsing.
+- Barlow fonts are bundled instead of using `google_fonts`: they work offline and keep tests off the network.
+- `flutter_map` is held below 8.3 (`flutter_map_marker_cluster` 8.2.2 doesn't compile against 8.3+). `compileSdk` is 37 (`flutter_local_notifications` 23 needs it). Kotlin incremental builds are off (the project and the pub cache are on different drives).
+- Refresh never bypasses the one-call-a-minute limit; when there's nothing new it says "Up to date".
+
+### Running it
+- `flutter run -d <device>`; optional key: `--dart-define=DATA_GOV_SG_API_KEY=…`.
+- Rebuild carpark metadata: `dart run tool/build_carparks_json.dart` (writes `assets/carparks.json`).
+- Emulator GPS: `adb emu geo fix` doesn't always reach a freshly booted image. Use Extended controls → Location → Set location if the map stays on central Singapore.
+
+---
+
 ## 1. Scope for this phase
 
 Build:
