@@ -1,0 +1,104 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hdb_carpark/core/router.dart';
+import 'package:hdb_carpark/data/saved_carparks_store.dart';
+import 'package:hdb_carpark/domain/saved_carpark.dart';
+
+import 'app_harness.dart';
+
+void main() {
+  testWidgets('should_show_free_and_total_car_lots_and_updated_time', (
+    tester,
+  ) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+
+    expect(find.text('BE12'), findsWidgets);
+    expect(find.text('30'), findsOneWidget);
+    expect(find.text('of 105 car lots free'), findsOneWidget);
+    expect(find.text('Motorcycle: 10 of 66 free'), findsOneWidget);
+    expect(find.text('Updated 22:10'), findsOneWidget);
+    expect(find.textContaining('Not updated'), findsNothing);
+  });
+
+  testWidgets('should_show_last_thirty_minutes_trend', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+
+    expect(find.text('Last 30 minutes'), findsOneWidget);
+    expect(find.text('−20 lots'), findsOneWidget);
+    expect(find.text('Filling fast'), findsOneWidget);
+  });
+
+  testWidgets('should_suggest_nearby_alternative_when_filling', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+    await tester.scrollUntilVisible(find.text('Nearby with space'), 200);
+
+    expect(find.text('Nearby with space'), findsOneWidget);
+    expect(find.text('85 free · 220 m'), findsOneWidget);
+  });
+
+  testWidgets('should_not_suggest_alternative_when_steady_and_roomy', (
+    tester,
+  ) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE14'));
+
+    expect(find.text('Nearby with space'), findsNothing);
+  });
+
+  testWidgets('should_mark_stale_reading', (tester) async {
+    await pumpCarparkApp(
+      tester,
+      location: Routes.carpark('BE12'),
+      current: snapshotOf([
+        liveCar('BE12', 30, 105, updatedAt: testNow.subtract(const Duration(minutes: 41))),
+      ]),
+    );
+
+    expect(find.text('Updated 21:30'), findsOneWidget);
+    expect(find.text('Not updated for over 30 min'), findsOneWidget);
+  });
+
+  testWidgets('should_show_full_label_when_no_lots_free', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('HE12'));
+
+    expect(find.text('Full'), findsOneWidget);
+  });
+
+  testWidgets('should_show_static_information', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+    await tester.scrollUntilVisible(find.text('Gantry height'), 200);
+
+    expect(find.text('Free parking'), findsOneWidget);
+    expect(find.text('Night parking'), findsOneWidget);
+    expect(find.text('2.1 m'), findsOneWidget);
+  });
+
+  testWidgets('should_save_and_unsave_carpark', (tester) async {
+    final app = await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved'), findsOneWidget);
+    expect(
+      await app.container.read(savedCarparksProvider.future),
+      [const SavedCarpark(number: 'BE12')],
+    );
+
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(await app.container.read(savedCarparksProvider.future), isEmpty);
+  });
+
+  testWidgets('should_say_not_found_for_unknown_carpark', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('NOPE'));
+
+    expect(find.text('Carpark NOPE not found'), findsOneWidget);
+  });
+
+  testWidgets('should_meet_tap_target_guidelines', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    semantics.dispose();
+  });
+}

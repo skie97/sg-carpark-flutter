@@ -1,0 +1,472 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/clock.dart';
+import '../../core/formatting.dart';
+import '../../core/palette.dart';
+import '../../core/router.dart';
+import '../../data/carpark_directory.dart';
+import '../../data/live_feed.dart';
+import '../../data/saved_carparks_store.dart';
+import '../../domain/carpark_info.dart';
+import '../../domain/live_snapshot.dart';
+import '../../domain/lots.dart';
+import '../../domain/nearby_alternative.dart';
+import '../../domain/trend.dart';
+import '../common/live_widgets.dart';
+
+/// Live state and static information for one carpark.
+class CarparkDetailScreen extends ConsumerWidget {
+  const CarparkDetailScreen({super.key, required this.number});
+
+  final String number;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final directory = ref.watch(carparkDirectoryProvider);
+    return switch (directory) {
+      AsyncData(value: final carparks) => switch (carparks[number]) {
+        final info? => _Detail(info: info, directory: carparks),
+        null => _Message('Carpark $number not found'),
+      },
+      AsyncError() => const _Message('Couldn’t load the carpark list'),
+      _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
+    };
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: Center(child: Text(text)),
+  );
+}
+
+class _Detail extends ConsumerWidget {
+  const _Detail({required this.info, required this.directory});
+
+  final CarparkInfo info;
+  final Map<String, CarparkInfo> directory;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feed = ref.watch(liveFeedProvider);
+    final now = ref.watch(clockProvider)();
+    final live = feed.current?.availabilityOf(info.number);
+    final trend = feed.carTrendOf(info.number);
+    final level = AvailabilityLevel.of(live?.car);
+    final needsAlternative =
+        trend?.tag == TrendTag.fillingFast ||
+        level == AvailabilityLevel.low ||
+        level == AvailabilityLevel.full;
+    final alternative = needsAlternative && feed.current != null
+        ? nearbyAlternative(
+            target: info,
+            candidates: directory.values,
+            snapshot: feed.current!,
+          )
+        : null;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            CarparkCodeBadge(info.number),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                info.address,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          const LiveFeedStatusBanner(),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _LiveCard(info: info, live: live, now: now),
+                const SizedBox(height: 12),
+                _TrendCard(trend: trend, hasLive: live != null),
+                if (alternative != null) ...[
+                  const SizedBox(height: 12),
+                  _AlternativeCard(alternative: alternative),
+                ],
+                const SizedBox(height: 12),
+                _ActionsRow(info: info),
+                const SizedBox(height: 12),
+                _InfoCard(info: info),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveCard extends StatelessWidget {
+  const _LiveCard({required this.info, required this.live, required this.now});
+
+  final CarparkInfo info;
+  final LiveAvailability? live;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = CarparkPalette.of(context);
+    final car = live?.car;
+    final motorcycle = live?.lots[LotType.motorcycle];
+    final stale = live?.isStaleAt(now) ?? false;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(info.address, style: text.bodyMedium),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FreeLotsNumeral(car, fontSize: 64, stale: stale),
+                const SizedBox(width: 12),
+                if (car != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('of ${car.total} car lots free', style: text.titleMedium),
+                  ),
+              ],
+            ),
+            if (car == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  live == null ? 'No live data for this carpark' : 'No car lots reported',
+                  style: text.bodyMedium?.copyWith(color: palette.muted),
+                ),
+              ),
+            if (car != null) ...[
+              const SizedBox(height: 12),
+              _FillBar(count: car),
+            ],
+            if (motorcycle != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Motorcycle: ${motorcycle.available} of ${motorcycle.total} free',
+                style: text.bodyMedium,
+              ),
+            ],
+            if (live != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Updated ${formatSingaporeClock(live!.updatedAt)}',
+                style: text.bodySmall?.copyWith(color: palette.muted),
+              ),
+            ],
+            if (stale)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.schedule, size: 16, color: palette.low),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Not updated for over 30 min',
+                      style: text.bodySmall?.copyWith(color: palette.low),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How full the carpark is: the filled share is taken lots.
+class _FillBar extends StatelessWidget {
+  const _FillBar({required this.count});
+
+  final LotCount count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CarparkPalette.of(context);
+    final level = AvailabilityLevel.of(count);
+    final taken = 1 - count.freeRatio;
+    return Semantics(
+      label: '${(taken * 100).round()}% full',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          height: 8,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: palette.forLevel(level).withValues(alpha: 0.18)),
+              FractionallySizedBox(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: taken,
+                child: ColoredBox(color: palette.forLevel(level)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrendCard extends StatelessWidget {
+  const _TrendCard({required this.trend, required this.hasLive});
+
+  final Trend? trend;
+  final bool hasLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = CarparkPalette.of(context);
+    final trend = this.trend;
+    final (tint, accent) = switch (trend?.tag) {
+      TrendTag.fillingFast => (palette.lowTint, palette.low),
+      TrendTag.emptying => (palette.plentyTint, palette.plenty),
+      _ => (Colors.transparent, palette.muted),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Last 30 minutes', style: text.titleMedium),
+            const SizedBox(height: 8),
+            if (trend == null)
+              Text(
+                hasLive ? 'Trend not available yet' : 'No live data',
+                style: text.bodyMedium?.copyWith(color: palette.muted),
+              )
+            else
+              Row(
+                children: [
+                  Text(
+                    '${formatLotChange(trend.change)} lots',
+                    style: text.headlineSmall?.copyWith(color: accent),
+                  ),
+                  const SizedBox(width: 12),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tint,
+                      border: Border.all(color: accent),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Text(
+                        trend.tag.label,
+                        style: text.labelLarge?.copyWith(color: accent),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AlternativeCard extends StatelessWidget {
+  const _AlternativeCard({required this.alternative});
+
+  final NearbyAlternative alternative;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final car = alternative.availability.car!;
+    return Card(
+      color: CarparkPalette.of(context).plentyTint,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => context.push(Routes.carpark(alternative.carpark.number)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Nearby with space', style: text.titleMedium),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  CarparkCodeBadge(alternative.carpark.number),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          alternative.carpark.address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          '${car.available} free · '
+                          '${formatDistance(alternative.distanceMetres)}',
+                          style: text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionsRow extends ConsumerWidget {
+  const _ActionsRow({required this.info});
+
+  final CarparkInfo info;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved =
+        ref.watch(savedCarparksProvider).value?.any((s) => s.number == info.number) ??
+        false;
+    final fetching = ref.watch(liveFeedProvider.select((f) => f.fetching));
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.tonalIcon(
+            onPressed: () =>
+                ref.read(savedCarparksProvider.notifier).toggleSaved(info.number),
+            icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+            label: Text(saved ? 'Saved' : 'Save'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _openDirections(context, info.location),
+            icon: const Icon(Icons.directions),
+            label: const Text('Directions'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: fetching ? null : () => _refresh(context, ref),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+    final before = ref.read(liveFeedProvider).current?.takenAt;
+    await ref.read(liveFeedProvider.notifier).refresh();
+    if (!context.mounted) return;
+    if (ref.read(liveFeedProvider).current?.takenAt == before) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Up to date — live data refreshes every minute')),
+      );
+    }
+  }
+
+  Future<void> _openDirections(BuildContext context, LatLng destination) async {
+    final coordinates = '${destination.latitude},${destination.longitude}';
+    final uri = Theme.of(context).platform == TargetPlatform.iOS
+        ? Uri.https('maps.apple.com', '/', {'daddr': coordinates})
+        : Uri.https('www.google.com', '/maps/dir/', {
+            'api': '1',
+            'destination': coordinates,
+          });
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Couldn’t open a maps app')),
+      );
+    }
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.info});
+
+  final CarparkInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = [
+      ('Free parking', info.freeParking),
+      ('Night parking', info.nightParking),
+      (
+        'Gantry height',
+        info.gantryHeightMetres == null ? 'None stated' : '${info.gantryHeightMetres} m',
+      ),
+      ('Type', _sentenceCase(info.carparkType)),
+      ('Parking system', _sentenceCase(info.parkingSystem)),
+      ('Short-term parking', info.shortTermParking),
+      if (info.decks case final decks? when decks > 0) ('Decks', '$decks'),
+    ];
+    final text = Theme.of(context).textTheme;
+    final muted = CarparkPalette.of(context).muted;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('About this carpark', style: text.titleMedium),
+            const SizedBox(height: 8),
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 140,
+                      child: Text(label, style: text.bodyMedium?.copyWith(color: muted)),
+                    ),
+                    Expanded(child: Text(value, style: text.bodyMedium)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// `MULTI-STOREY CAR PARK` → `Multi-storey car park`.
+String _sentenceCase(String text) => text.isEmpty
+    ? text
+    : text[0].toUpperCase() + text.substring(1).toLowerCase();
