@@ -88,6 +88,18 @@ class FakeLiveSource implements LiveAvailabilitySource {
   }
 }
 
+/// The directory with fixed carparks: no cache, no refresh.
+class FixedCarparkDirectory extends CarparkDirectoryNotifier {
+  FixedCarparkDirectory(this.carparks);
+
+  final List<CarparkInfo> carparks;
+
+  @override
+  Future<Map<String, CarparkInfo>> build() async => {
+    for (final c in carparks) c.number: c,
+  };
+}
+
 class FakeAlertScheduler implements LowLotAlertScheduler {
   final calls = <bool>[];
 
@@ -132,9 +144,7 @@ Future<AppUnderTest> pumpCarparkApp(
       clockProvider.overrideWithValue(clock ?? () => testNow),
       liveAvailabilitySourceProvider.overrideWithValue(source),
       carparkDirectoryProvider.overrideWith(
-        (_) async => {
-          for (final c in directory ?? [be12, be14, he12]) c.number: c,
-        },
+        () => FixedCarparkDirectory(directory ?? [be12, be14, he12]),
       ),
       userLocationProvider.overrideWith(
         (_) =>
