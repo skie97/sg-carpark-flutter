@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/clock.dart';
 import '../../core/palette.dart';
@@ -25,6 +24,13 @@ final _singaporeBounds = LatLngBounds(
   const LatLng(1.15, 103.55),
   const LatLng(1.50, 104.10),
 );
+
+/// OneMap (Singapore Land Authority) basemap: free, no key, zoom 11–19,
+/// Singapore only. Its terms require the OneMap logo and attribution.
+/// Night is OneMap's dark style, used in dark mode.
+String _oneMapTiles(Brightness brightness) =>
+    'https://www.onemap.gov.sg/maps/tiles/'
+    '${brightness == Brightness.dark ? 'Night' : 'Default'}/{z}/{x}/{y}.png';
 
 /// The nearest-carparks sheet lists this many.
 const _nearestCount = 20;
@@ -109,10 +115,8 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
               onMapReady: _onMapReady,
             ),
             children: [
-              // DEBT: OSM's public tiles are for light use only (tile usage
-              // policy). Move to a commercial or OneMap tile source before release.
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: _oneMapTiles(Theme.of(context).brightness),
                 userAgentPackageName: 'sg.hdbcarpark.hdb_carpark',
               ),
               MarkerClusterLayerWidget(
@@ -469,19 +473,30 @@ class _NearestSheet extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(left: 16, right: 4),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Text(title, style: text.titleMedium),
+            ),
+            // Tile attribution lives here because the sheet covers the map's
+            // bottom edge; OneMap's terms require the logo and this text.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Text(title, style: text.titleMedium),
+                  Image.network(
+                    'https://www.onemap.gov.sg/web-assets/images/logo/om_logo.png',
+                    width: 14,
+                    height: 14,
+                    semanticLabel: 'OneMap logo',
+                    errorBuilder: (_, _, _) => const SizedBox(width: 14),
                   ),
-                  // Tile attribution lives here because the sheet covers the
-                  // map's bottom edge; OSM requires it to stay visible.
-                  TextButton(
-                    onPressed: () => launchUrl(
-                      Uri.https('www.openstreetmap.org', '/copyright'),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'OneMap © contributors | Singapore Land Authority',
+                      style: text.labelSmall?.copyWith(
+                        color: CarparkPalette.of(context).muted,
+                      ),
                     ),
-                    child: Text('© OpenStreetMap', style: text.labelSmall),
                   ),
                 ],
               ),

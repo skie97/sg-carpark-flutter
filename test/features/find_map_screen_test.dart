@@ -8,6 +8,18 @@ import 'package:hdb_carpark/data/user_location.dart';
 import 'app_harness.dart';
 
 void main() {
+  testWidgets('should_show_onemap_tiles_with_onemap_attribution', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.find);
+
+    final tiles = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(tiles.urlTemplate, startsWith('https://www.onemap.gov.sg/maps/tiles/Default/'));
+    expect(
+      find.text('OneMap © contributors | Singapore Land Authority'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('OpenStreetMap'), findsNothing);
+  });
+
   testWidgets('should_list_nearest_carparks_with_distance_when_located', (
     tester,
   ) async {
