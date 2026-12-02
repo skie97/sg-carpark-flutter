@@ -8,9 +8,11 @@ import workmanager_apple
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // DEBT: written from workmanager_apple 0.9.11's API on Windows; not yet
-    // built in Xcode. The identifier must match the Dart task name and
-    // BGTaskSchedulerPermittedIdentifiers in Info.plist.
+    // DEBT: checked against workmanager_apple 0.9.11's Swift source (the Dart
+    // uniqueName is the BGTask identifier; this registers its launch handler
+    // before didFinishLaunching returns, as the UIScene lifecycle requires),
+    // but never compiled: there is no Mac. The identifier must match the Dart
+    // task name and BGTaskSchedulerPermittedIdentifiers in Info.plist.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }

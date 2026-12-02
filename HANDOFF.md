@@ -7,23 +7,31 @@ The screens are described in full below, so the build doesn't depend on opening 
 
 ---
 
-## Status (updated 2026-12-02)
+## Status (updated 2026-12-02, second pass)
 
-**All four phase 1 screens are built, pass 108 tests (`flutter analyze` clean), and run on an Android 15 emulator. Phase 1 is not done:** the items under "Not done yet" are still open.
+**All four phase 1 screens are built, pass 128 tests (`flutter analyze` clean), and run on an Android 15 emulator.** Phase 1 is done on Android. What remains is iOS, plus one decision before release (see "Still open").
 
 ### Checked on the emulator (`hdbcarpark_p8_api35`, Pixel 8, API 35)
-- Find: the map shows right away (central Singapore), then moves to the user when location arrives. It has clustered pins, filter chips, and a sheet of the nearest carparks with distances. If there's no location, the sheet says why (off / not allowed / no fix yet).
-- Detail: live lots, fill bar, motorcycle lots, "Updated hh:mm" (SGT), 30-min trend, static info, Save / Directions, and Refresh in the app bar.
-- Search: `bedok north` (street) and `BE1` (carpark number) both return live results.
+- Find: the map shows right away (central Singapore), then moves to the user when location arrives. It has clustered pins, filter chips, and a sheet of the nearest carparks with distances. If there's no location, the sheet says why (off / not allowed / no fix yet). Tiles are **OneMap** (Default; Night in dark mode), with the OneMap logo and attribution in the sheet.
+- Detail: live lots, fill bar, motorcycle lots, "Updated hh:mm" (SGT), 30-min trend with **5-minute bars** (six past 5-minute boundaries plus now), static info, Save / Directions, and Refresh in the app bar.
+- Search: `bedok north` (street) and `BE1` (carpark number) both return live results. Street results are sorted by distance (60 m → 460 m when checked).
 - Saved: live counts, trend, alert switch, and an edit sheet (nickname, alert level, remove). The notification permission prompt appears when the first alert is turned on.
-- Dark mode. Polling is one live call (plus its 30-min-ago call) every ~60–75 s in the foreground, and none in the background. Every request is logged as `carpark-api GET … → status in N ms` (see `adb logcat -s flutter`).
+- Carpark info: on first launch the app fetches the dataset (3 pages, 2,276 rows), saves it to `carparks_cache.json` in app support, and uses it from then on. It refreshes again after 7 days; if a refresh fails, it keeps what it has.
+- Dark mode. Polling is one live call (plus its 30-min-ago call) every ~60–75 s in the foreground, and none in the background. The 5-minute bars add up to 6 past-snapshot calls, 2 s apart, only while a detail screen is open, each fetched once per process. Every request is logged as `carpark-api GET … → status in N ms` (see `adb logcat -s flutter`).
+- Low-lots alert: **seen firing.** B42 had 80 free with an alert level of 90; the background check posted "B42 is filling up: 80 free car lots (alert below 90)" on the `low_lots` channel.
 
-### Not done yet
-1. **The low-lots notification has never been seen firing.** The background job runs (WorkManager logs it, and it fetches), but the run that should fire an alert (B41: 21 free, alert level 25) hadn't come round yet. Periodic work can't be forced early with `cmd jobscheduler run`, so wait for the 15-min period.
-2. The street-search sort by distance (added after the last device run) hasn't been looked at on the device.
-3. Weekly refresh of the carpark info while the app runs (today it only changes when `tool/build_carparks_json.dart` is re-run). The optional 5-minute bars on the detail screen.
-4. iOS has never been built. `ios/Runner/AppDelegate.swift`'s WorkManager setup is unverified.
-5. Before release: replace OpenStreetMap's public tiles (light use only), and confirm the data.gov.sg API-key header name.
+### Testing the low-lots alert on a device
+Alerts fire on the *crossing* (above the level at the previous check, below it now; a carpark with no previous reading counts as above). Raising the level of a carpark that is already watched therefore never fires. To test, save a carpark that hasn't been watched before, set its level above its current free lots, turn its alert on, then wait for the job's window and force it:
+```
+adb shell dumpsys jobscheduler | grep "JobStatus.*hdb_carpark"     # job id after the "/", wait for READY
+adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler sg.hdbcarpark.hdb_carpark <id>
+```
+Without `-n androidx.work.systemjobscheduler` the job isn't found. Before the window opens, WorkManager refuses the run ("being executed before schedule").
+
+### Still open
+1. **iOS has never been built** (no Mac). `ios/Runner/AppDelegate.swift` was checked against workmanager_apple 0.9.11's Swift source and matches its API and the UIScene requirement, but it has never been compiled.
+2. **API key:** the header is `x-api-key` (data.gov.sg docs). The docs only show it on v2 URLs, so whether v1 honours a key is untested. The docs also say not to put keys in client code, so a production key belongs behind the history service.
+3. **OneMap terms:** tiles need no key, but the terms of use mention registration for developers building apps "using the API". Confirm with SLA (onemap@sla.gov.sg) whether plain tile use in a published app needs it.
 
 All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
 
@@ -40,10 +48,12 @@ All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios 
 - Barlow fonts are bundled instead of using `google_fonts`: they work offline and keep tests off the network.
 - `flutter_map` is held below 8.3 (`flutter_map_marker_cluster` 8.2.2 doesn't compile against 8.3+). `compileSdk` is 37 (`flutter_local_notifications` 23 needs it). Kotlin incremental builds are off (the project and the pub cache are on different drives).
 - Refresh never bypasses the one-call-a-minute limit; when there's nothing new it says "Up to date".
+- Map tiles come from OneMap (Default / Night) instead of OpenStreetMap: OSM's public tiles are for light use only, and OneMap is free, needs no key and covers exactly Singapore (zoom 11–19).
+- The 5-minute bars use fixed 5-minute boundaries (e.g. 23:05, 23:10) rather than now − 5 min steps, so each past snapshot is fetched once and reused from minute to minute.
 
 ### Running it
 - `flutter run -d <device>`; optional key: `--dart-define=DATA_GOV_SG_API_KEY=…`.
-- Rebuild carpark metadata: `dart run tool/build_carparks_json.dart` (writes `assets/carparks.json`).
+- Rebuild the bundled carpark metadata: `dart run tool/build_carparks_json.dart` (writes `assets/carparks.json`; the app uses the same fetch code for its weekly refresh).
 - Emulator GPS: `adb emu geo fix` doesn't always reach a freshly booted image. Use Extended controls → Location → Set location if the map stays on central Singapore.
 
 ---
