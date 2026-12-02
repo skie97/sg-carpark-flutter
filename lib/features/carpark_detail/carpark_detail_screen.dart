@@ -10,9 +10,11 @@ import '../../core/palette.dart';
 import '../../core/router.dart';
 import '../../data/carpark_directory.dart';
 import '../../data/live_feed.dart';
+import '../../data/recent_snapshots.dart';
 import '../../data/saved_carparks_store.dart';
 import '../../domain/carpark_info.dart';
 import '../../domain/live_snapshot.dart';
+import '../../domain/lot_history.dart';
 import '../../domain/lots.dart';
 import '../../domain/nearby_alternative.dart';
 import '../../domain/trend.dart';
@@ -50,18 +52,49 @@ class _Message extends StatelessWidget {
   );
 }
 
-class _Detail extends ConsumerWidget {
+class _Detail extends ConsumerStatefulWidget {
   const _Detail({required this.info, required this.directory});
 
   final CarparkInfo info;
   final Map<String, CarparkInfo> directory;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Detail> createState() => _DetailState();
+}
+
+/// Loads the past snapshots for the 5-minute bars while this screen is open:
+/// on opening, and again each time the live feed moves on.
+class _DetailState extends ConsumerState<_Detail> {
+  @override
+  void initState() {
+    super.initState();
+    // load() updates a provider, which Riverpod forbids during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadRecentSnapshots();
+    });
+  }
+
+  void _loadRecentSnapshots() => ref
+      .read(recentSnapshotsProvider.notifier)
+      .load(ref.read(clockProvider)());
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      liveFeedProvider.select((f) => f.current?.takenAt),
+      (_, _) => _loadRecentSnapshots(),
+    );
+    final info = widget.info;
     final feed = ref.watch(liveFeedProvider);
     final now = ref.watch(clockProvider)();
     final live = feed.current?.availabilityOf(info.number);
     final trend = feed.carTrendOf(info.number);
+    final bars = carLotHistory(
+      info.number,
+      slots: historySlots(now),
+      snapshotsBySlot: ref.watch(recentSnapshotsProvider),
+      current: feed.current,
+    );
     final level = AvailabilityLevel.of(live?.car);
     final needsAlternative =
         trend?.tag == TrendTag.fillingFast ||
@@ -70,7 +103,7 @@ class _Detail extends ConsumerWidget {
     final alternative = needsAlternative && feed.current != null
         ? nearbyAlternative(
             target: info,
-            candidates: directory.values,
+            candidates: widget.directory.values,
             snapshot: feed.current!,
           )
         : null;
@@ -102,7 +135,7 @@ class _Detail extends ConsumerWidget {
               children: [
                 _LiveCard(info: info, live: live, now: now),
                 const SizedBox(height: 12),
-                _TrendCard(trend: trend, hasLive: live != null),
+                _TrendCard(trend: trend, hasLive: live != null, bars: bars),
                 if (alternative != null) ...[
                   const SizedBox(height: 12),
                   _AlternativeCard(alternative: alternative),
@@ -236,10 +269,11 @@ class _FillBar extends StatelessWidget {
 }
 
 class _TrendCard extends StatelessWidget {
-  const _TrendCard({required this.trend, required this.hasLive});
+  const _TrendCard({required this.trend, required this.hasLive, required this.bars});
 
   final Trend? trend;
   final bool hasLive;
+  final List<LotHistoryBar> bars;
 
   @override
   Widget build(BuildContext context) {
@@ -288,8 +322,89 @@ class _TrendCard extends StatelessWidget {
                   ),
                 ],
               ),
+            if (bars.any((b) => b.car != null)) ...[
+              const SizedBox(height: 16),
+              _LotHistoryBars(bars: bars),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Free car lots every 5 minutes, then now: one bar each, its height the
+/// share of lots free. Only the first and last bars are labelled; the full
+/// series is in the semantics label.
+class _LotHistoryBars extends StatelessWidget {
+  const _LotHistoryBars({required this.bars});
+
+  final List<LotHistoryBar> bars;
+
+  static const _plotHeight = 48.0;
+
+  String _timeOf(LotHistoryBar bar) =>
+      bar.isCurrent ? 'now' : formatSingaporeClock(bar.at);
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CarparkPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final label = text.bodySmall?.copyWith(color: palette.muted);
+    final description = bars
+        .map((b) => '${_timeOf(b)} ${b.car?.available ?? 'no reading'}')
+        .join(', ');
+    return Semantics(
+      container: true,
+      label: 'Free car lots every 5 minutes: $description',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: _plotHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final (i, bar) in bars.indexed) ...[
+                    if (i > 0) const SizedBox(width: 2),
+                    Expanded(child: _bar(bar, palette)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Text(_timeOf(bars.first), style: label),
+                const Spacer(),
+                Text(
+                  bars.last.car == null
+                      ? _timeOf(bars.last)
+                      : '${_timeOf(bars.last)} · ${bars.last.car!.available} free',
+                  style: label,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bar(LotHistoryBar bar, CarparkPalette palette) {
+    final car = bar.car;
+    if (car == null) {
+      // No reading: a baseline stub, so a gap reads as missing, not as zero.
+      return Container(height: 2, color: palette.muted.withValues(alpha: 0.4));
+    }
+    final colour = palette.forLevel(AvailabilityLevel.of(car));
+    return Container(
+      // At least 2 px, so a full carpark still shows a mark on the baseline.
+      height: (car.freeRatio * _plotHeight).clamp(2, _plotHeight),
+      decoration: BoxDecoration(
+        color: bar.isCurrent ? colour : colour.withValues(alpha: 0.55),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
       ),
     );
   }

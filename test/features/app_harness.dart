@@ -7,6 +7,7 @@ import 'package:hdb_carpark/core/clock.dart';
 import 'package:hdb_carpark/core/router.dart';
 import 'package:hdb_carpark/data/carpark_directory.dart';
 import 'package:hdb_carpark/data/live_availability_source.dart';
+import 'package:hdb_carpark/data/recent_snapshots.dart';
 import 'package:hdb_carpark/data/low_lot_alerts_background.dart';
 import 'package:hdb_carpark/data/user_location.dart';
 import 'package:hdb_carpark/domain/carpark_info.dart';
@@ -146,6 +147,7 @@ Future<AppUnderTest> pumpCarparkApp(
       carparkDirectoryProvider.overrideWith(
         () => FixedCarparkDirectory(directory ?? [be12, be14, he12]),
       ),
+      recentSnapshotSpacingProvider.overrideWithValue(Duration.zero),
       userLocationProvider.overrideWith(
         (_) =>
             userLocation?.call() ??
