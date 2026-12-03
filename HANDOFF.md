@@ -13,11 +13,11 @@ The screens are described in full below, so the build doesn't depend on opening 
 
 ### Checked on the emulator (`hdbcarpark_p8_api35`, Pixel 8, API 35)
 - Find: the map shows right away (central Singapore), then moves to the user when location arrives. It has clustered pins, filter chips, and a sheet of the nearest carparks with distances. If there's no location, the sheet says why (off / not allowed / no fix yet). Tiles are **OneMap** (Default; Night in dark mode), with the OneMap logo and attribution in the sheet.
-- Detail: live lots, fill bar, motorcycle lots, "Updated hh:mm" (SGT), 30-min trend with **5-minute bars** (six past 5-minute boundaries plus now), static info, Save / Directions, and Refresh in the app bar.
+- Detail: live lots, fill bar, motorcycle lots, "Updated hh:mm" (SGT), 30-min trend with **15-minute bars over the past 3 hours** (twelve past 15-minute boundaries plus now), static info, Save / Directions, and Refresh in the app bar.
 - Search: `bedok north` (street) and `BE1` (carpark number) both return live results. Street results are sorted by distance (60 m → 460 m when checked).
 - Saved: live counts, trend, alert switch, and an edit sheet (nickname, alert level, remove). The notification permission prompt appears when the first alert is turned on.
 - Carpark info: on first launch the app fetches the dataset (3 pages, 2,276 rows), saves it to `carparks_cache.json` in app support, and uses it from then on. It refreshes again after 7 days; if a refresh fails, it keeps what it has.
-- Dark mode. Polling is one live call (plus its 30-min-ago call) every ~60–75 s in the foreground, and none in the background. The 5-minute bars add up to 6 past-snapshot calls, 2 s apart, only while a detail screen is open, each fetched once per process. Every request is logged as `carpark-api GET … → status in N ms` (see `adb logcat -s flutter`).
+- Dark mode. Polling is one live call (plus its 30-min-ago call) every ~60–75 s in the foreground, and none in the background. The 15-minute bars add up to 12 past-snapshot calls, 2 s apart and newest first, only while a detail screen is open, each fetched once per process. Every request is logged as `carpark-api GET … → status in N ms` (see `adb logcat -s flutter`).
 - Low-lots alert: **seen firing.** B42 had 80 free with an alert level of 90; the background check posted "B42 is filling up: 80 free car lots (alert below 90)" on the `low_lots` channel.
 
 ### Testing the low-lots alert on a device
@@ -54,7 +54,7 @@ All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios 
 - `flutter_map` is held below 8.3 (`flutter_map_marker_cluster` 8.2.2 doesn't compile against 8.3+). `compileSdk` is 37 (`flutter_local_notifications` 23 needs it). Kotlin incremental builds are off (the project and the pub cache are on different drives).
 - Refresh never bypasses the one-call-a-minute limit; when there's nothing new it says "Up to date".
 - Map tiles come from OneMap (Default / Night) instead of OpenStreetMap: OSM's public tiles are for light use only, and OneMap is free, needs no key and covers exactly Singapore (zoom 11–19).
-- The 5-minute bars use fixed 5-minute boundaries (e.g. 23:05, 23:10) rather than now − 5 min steps, so each past snapshot is fetched once and reused from minute to minute.
+- The 15-minute bars use fixed 15-minute boundaries (e.g. 23:00, 23:15) rather than now − 15 min steps, so each past snapshot is fetched once and reused from minute to minute.
 
 ### Running it
 - `flutter run -d <device>`; optional key: `--dart-define=DATA_GOV_SG_API_KEY=…`.
