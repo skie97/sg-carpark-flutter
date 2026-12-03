@@ -66,10 +66,28 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   /// and the user can pan away afterwards.
   String? _centredOn;
 
+  /// Whether the camera follows the user as they move. Off once they pan the
+  /// map themselves; back on with My location or on leaving a chosen carpark.
+  var _following = true;
+
   @override
   void didUpdateWidget(FindMapScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.focus != widget.focus) _centredOn = null;
+    if (oldWidget.focus == widget.focus) return;
+    _centredOn = null;
+    if (widget.focus == null) {
+      // Back to "nearest to me": the map can't move mid-build, so after it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _followUser();
+      });
+    }
+  }
+
+  /// Turns following on and centres on the user, if known.
+  void _followUser() {
+    _following = true;
+    final point = ref.read(userLocationProvider).value?.pointIfKnown;
+    if (_mapReady && point != null) _map.move(point, _locatedZoom);
   }
 
   CarparkInfo? _focusedIn(Map<String, CarparkInfo>? directory) => switch (widget.focus) {
@@ -114,11 +132,12 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
 
     ref.listen(userLocationProvider, (previous, next) {
       final point = next.value?.pointIfKnown;
-      // A late fix must not pull the map away from a chosen carpark.
+      final previousPoint = previous?.value?.pointIfKnown;
+      // Moving must not pull the map away from a chosen carpark.
       if (_focusedIn(ref.read(carparkDirectoryProvider).value) != null) return;
-      if (_mapReady && point != null && point != previous?.value?.pointIfKnown) {
-        _map.move(point, _locatedZoom);
-      }
+      if (!_following || !_mapReady || point == null || point == previousPoint) return;
+      // The first fix zooms in to the user; later ones keep the user's zoom.
+      _map.move(point, previousPoint == null ? _locatedZoom : _map.camera.zoom);
     });
 
     final location = ref.watch(userLocationProvider).value;
@@ -162,6 +181,9 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                 flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
               onMapReady: _onMapReady,
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture) _following = false;
+              },
             ),
             children: [
               TileLayer(
@@ -203,11 +225,15 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
               children: [
                 _SearchBar(
                   onLocate: () {
-                    if (focused != null) context.go(Routes.find);
-                    if (userPoint != null) _map.move(userPoint, _locatedZoom);
-                    // Ask again; the listener above moves the map if the
-                    // user has moved. The map stays mounted meanwhile.
-                    ref.invalidate(userLocationProvider);
+                    if (focused != null) {
+                      // Leaving the carpark turns following back on.
+                      context.go(Routes.find);
+                    } else {
+                      _followUser();
+                    }
+                    // Location was off or refused: ask again. Once located,
+                    // fixes keep coming without asking.
+                    if (userPoint == null) ref.invalidate(userLocationProvider);
                   },
                 ),
                 const _FilterChips(),
@@ -270,6 +296,7 @@ class _Pin extends StatelessWidget {
   final LotCount? count;
   final LotType lotType;
   final bool stale;
+
   final VoidCallback onTap;
 
   @override

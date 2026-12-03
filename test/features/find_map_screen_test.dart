@@ -4,8 +4,18 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hdb_carpark/core/router.dart';
 import 'package:hdb_carpark/data/user_location.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'app_harness.dart';
+
+LatLng _mapCentre(WidgetTester tester) =>
+    MapCamera.of(tester.element(find.byType(TileLayer))).center;
+
+/// Pans the map by hand, above the sheet and below the filter chips.
+Future<void> _panMap(WidgetTester tester) async {
+  await tester.dragFrom(const Offset(400, 300), const Offset(-150, 60));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('should_show_onemap_tiles_with_onemap_attribution', (tester) async {
@@ -152,6 +162,96 @@ void main() {
       );
 
       expect(find.text('Nearest carparks'), findsOneWidget);
+    });
+  });
+
+  group('following the user', () {
+    late StreamController<UserLocation> updates;
+
+    setUp(() => updates = StreamController<UserLocation>());
+    tearDown(() => updates.close());
+
+    Future<void> moveTo(WidgetTester tester, LatLng point) async {
+      updates.add(Located(point));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('should_move_map_as_the_user_moves', (tester) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, be12.location);
+      expect(_mapCentre(tester), be12.location);
+
+      await moveTo(tester, he12.location);
+
+      expect(_mapCentre(tester), he12.location);
+    });
+
+    testWidgets('should_measure_distances_from_the_newest_position', (
+      tester,
+    ) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, he12.location);
+      expect(find.text('220 m'), findsNothing);
+
+      await moveTo(tester, be12.location);
+
+      expect(find.text('220 m'), findsOneWidget); // BE14 from BE12
+    });
+
+    testWidgets('should_stop_following_once_the_user_pans_the_map', (
+      tester,
+    ) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, be12.location);
+      await _panMap(tester);
+      final panned = _mapCentre(tester);
+
+      await moveTo(tester, be14.location);
+
+      expect(_mapCentre(tester), panned);
+    });
+
+    testWidgets('should_follow_again_after_my_location', (tester) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, be12.location);
+      await _panMap(tester);
+
+      await tester.tap(find.byTooltip('My location'));
+      await tester.pumpAndSettle();
+      expect(_mapCentre(tester), be12.location);
+
+      await moveTo(tester, be14.location);
+      expect(_mapCentre(tester), be14.location);
+    });
+
+    testWidgets('should_stay_on_a_chosen_carpark_while_the_user_moves', (
+      tester,
+    ) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.findCarpark('HE12'),
+        userLocationUpdates: updates.stream,
+      );
+
+      await moveTo(tester, be12.location);
+
+      expect(_mapCentre(tester), he12.location);
     });
   });
 }

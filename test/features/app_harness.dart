@@ -123,6 +123,7 @@ class AppUnderTest {
 /// Pumps the real app at [location] with every I/O boundary faked.
 /// [storedPreferences] seeds shared preferences as if from an earlier run.
 /// [userLocation] defaults to permission denied, so distances are hidden.
+/// [userLocationUpdates], when given, replaces it with a live stream.
 Future<AppUnderTest> pumpCarparkApp(
   WidgetTester tester, {
   required String location,
@@ -131,6 +132,7 @@ Future<AppUnderTest> pumpCarparkApp(
   List<CarparkInfo>? directory,
   Map<String, Object> storedPreferences = const {},
   FutureOr<UserLocation> Function()? userLocation,
+  Stream<UserLocation>? userLocationUpdates,
   DateTime Function()? clock,
 }) async {
   SharedPreferencesAsyncPlatform.instance =
@@ -150,8 +152,13 @@ Future<AppUnderTest> pumpCarparkApp(
       recentSnapshotSpacingProvider.overrideWithValue(Duration.zero),
       userLocationProvider.overrideWith(
         (_) =>
-            userLocation?.call() ??
-            const LocationUnavailable(LocationProblem.notAllowed),
+            userLocationUpdates ??
+            Stream.fromFuture(
+              Future.value(
+                userLocation?.call() ??
+                    const LocationUnavailable(LocationProblem.notAllowed),
+              ),
+            ),
       ),
       lowLotAlertSchedulerProvider.overrideWithValue(scheduler),
       initialLocationProvider.overrideWithValue(location),
