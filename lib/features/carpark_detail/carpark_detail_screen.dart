@@ -330,8 +330,6 @@ class _TrendCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Last 30 minutes', style: text.titleMedium),
-            const SizedBox(height: 8),
             if (trend == null)
               Text(
                 hasLive ? 'Trend not available yet' : 'No live data',
@@ -343,6 +341,11 @@ class _TrendCard extends StatelessWidget {
                   Text(
                     '${formatLotChange(trend.change)} lots',
                     style: text.headlineSmall?.copyWith(color: accent),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'in 30 min',
+                    style: text.bodyMedium?.copyWith(color: palette.muted),
                   ),
                   const SizedBox(width: 12),
                   DecoratedBox(

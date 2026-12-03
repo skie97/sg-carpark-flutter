@@ -19,11 +19,14 @@ void main() {
     expect(find.textContaining('Not updated'), findsNothing);
   });
 
-  testWidgets('should_show_last_thirty_minutes_trend', (tester) async {
+  testWidgets('should_show_thirty_minute_trend_without_a_heading', (
+    tester,
+  ) async {
     await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
 
-    expect(find.text('Last 30 minutes'), findsOneWidget);
+    expect(find.text('Last 30 minutes'), findsNothing);
     expect(find.text('−20 lots'), findsOneWidget);
+    expect(find.text('in 30 min'), findsOneWidget);
     expect(find.text('Filling fast'), findsOneWidget);
   });
 
