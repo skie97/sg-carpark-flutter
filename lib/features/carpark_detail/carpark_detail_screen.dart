@@ -381,8 +381,8 @@ class _TrendCard extends StatelessWidget {
 }
 
 /// Free car lots every 15 minutes over the past 3 hours, then now: one bar each, its height the
-/// share of lots free. Only the first and last bars are labelled; the full
-/// series is in the semantics label.
+/// share of lots free. Only the first and last bars are labelled; tapping a
+/// bar shows its reading, and the full series is in the semantics label.
 class _LotHistoryBars extends StatelessWidget {
   const _LotHistoryBars({required this.bars});
 
@@ -392,6 +392,15 @@ class _LotHistoryBars extends StatelessWidget {
 
   String _timeOf(LotHistoryBar bar) =>
       bar.isCurrent ? 'now' : formatSingaporeClock(bar.at);
+
+  /// The tap tooltip, e.g. "50 free lots at 22:00" or "30 free lots now".
+  String _readingOf(LotHistoryBar bar) {
+    final when = bar.isCurrent ? 'now' : 'at ${formatSingaporeClock(bar.at)}';
+    return switch (bar.car) {
+      final car? => '${car.available} free lots $when',
+      null => 'No reading $when',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -413,11 +422,25 @@ class _LotHistoryBars extends StatelessWidget {
             SizedBox(
               height: _plotHeight,
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (i, bar) in bars.indexed) ...[
                     if (i > 0) const SizedBox(width: 2),
-                    Expanded(child: _bar(bar, palette)),
+                    Expanded(
+                      child: Tooltip(
+                        message: _readingOf(bar),
+                        triggerMode: TooltipTriggerMode.tap,
+                        // Opaque, so the whole column is the tap target, not
+                        // just the (possibly 2 px) bar.
+                        child: ColoredBox(
+                          color: Colors.transparent,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: _bar(bar, palette),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ],
               ),

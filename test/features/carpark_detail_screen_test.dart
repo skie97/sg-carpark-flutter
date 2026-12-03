@@ -49,6 +49,32 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('should_show_free_lots_and_time_when_a_past_bar_is_tapped', (
+    tester,
+  ) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+    final bar = find.byTooltip('50 free lots at 22:00');
+    await tester.ensureVisible(bar);
+
+    await tester.tap(bar);
+    await tester.pumpAndSettle();
+
+    expect(find.text('50 free lots at 22:00'), findsOneWidget);
+  });
+
+  testWidgets('should_show_free_lots_now_when_the_current_bar_is_tapped', (
+    tester,
+  ) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+    final bar = find.byTooltip('30 free lots now');
+    await tester.ensureVisible(bar);
+
+    await tester.tap(bar);
+    await tester.pumpAndSettle();
+
+    expect(find.text('30 free lots now'), findsOneWidget);
+  });
+
   testWidgets('should_suggest_nearby_alternative_when_filling', (tester) async {
     await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
     await tester.scrollUntilVisible(find.text('Nearby with space'), 200);
