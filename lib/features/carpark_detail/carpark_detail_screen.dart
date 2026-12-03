@@ -11,6 +11,7 @@ import '../../core/router.dart';
 import '../../data/carpark_directory.dart';
 import '../../data/live_feed.dart';
 import '../../data/recent_snapshots.dart';
+import '../../data/reference_snapshots.dart';
 import '../../data/saved_carparks_store.dart';
 import '../../domain/carpark_info.dart';
 import '../../domain/live_snapshot.dart';
@@ -142,7 +143,12 @@ class _DetailState extends ConsumerState<_Detail> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                _LiveCard(info: info, live: live, now: now),
+                _LiveCard(
+                  info: info,
+                  live: live,
+                  now: now,
+                  frozen: ref.watch(frozenCarparksProvider).contains(info.number),
+                ),
                 const SizedBox(height: 12),
                 _TrendCard(trend: trend, hasLive: live != null, bars: bars),
                 if (alternative != null) ...[
@@ -163,11 +169,19 @@ class _DetailState extends ConsumerState<_Detail> {
 }
 
 class _LiveCard extends StatelessWidget {
-  const _LiveCard({required this.info, required this.live, required this.now});
+  const _LiveCard({
+    required this.info,
+    required this.live,
+    required this.now,
+    required this.frozen,
+  });
 
   final CarparkInfo info;
   final LiveAvailability? live;
   final DateTime now;
+
+  /// The counts haven't changed in days (see frozenCarparksProvider).
+  final bool frozen;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +201,7 @@ class _LiveCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                FreeLotsNumeral(car, fontSize: 64, stale: stale),
+                FreeLotsNumeral(car, fontSize: 64, stale: stale || frozen),
                 const SizedBox(width: 12),
                 if (car != null)
                   Padding(
@@ -232,6 +246,22 @@ class _LiveCard extends StatelessWidget {
                     Text(
                       'Not updated for over 30 min',
                       style: text.bodySmall?.copyWith(color: palette.low),
+                    ),
+                  ],
+                ),
+              ),
+            if (frozen)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.sync_problem, size: 16, color: palette.low),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Count unchanged for days, may not be live',
+                        style: text.bodySmall?.copyWith(color: palette.low),
+                      ),
                     ),
                   ],
                 ),

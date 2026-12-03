@@ -11,6 +11,7 @@ import '../../core/router.dart';
 import '../../core/theme.dart';
 import '../../data/carpark_directory.dart';
 import '../../data/live_feed.dart';
+import '../../data/reference_snapshots.dart';
 import '../../data/user_location.dart';
 import '../../domain/carpark_info.dart';
 import '../../domain/live_snapshot.dart';
@@ -145,6 +146,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     final filters = ref.watch(findFiltersProvider);
     final snapshot = ref.watch(liveFeedProvider.select((f) => f.current));
     final now = ref.watch(clockProvider)();
+    final frozen = ref.watch(frozenCarparksProvider);
     final carparks = directory?.values ?? const <CarparkInfo>[];
     // The focused carpark gets its own layer, whatever the filters say.
     final visible = [
@@ -194,7 +196,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                 options: MarkerClusterLayerOptions(
                   markers: [
                     for (final carpark in visible)
-                      _pinFor(carpark, snapshot, filters, now),
+                      _pinFor(carpark, snapshot, filters, now, frozen: frozen),
                   ],
                   size: const Size(44, 44),
                   maxClusterRadius: 60,
@@ -215,7 +217,9 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                 ),
               if (focused != null)
                 MarkerLayer(
-                  markers: [_pinFor(focused, snapshot, filters, now, selected: true)],
+                  markers: [
+                    _pinFor(focused, snapshot, filters, now, frozen: frozen, selected: true),
+                  ],
                 ),
             ],
           ),
@@ -258,6 +262,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     LiveSnapshot? snapshot,
     FindFilters filters,
     DateTime now, {
+    required Set<String> frozen,
     bool selected = false,
   }) {
     final live = snapshot?.availabilityOf(carpark.number);
@@ -272,6 +277,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
         count: filters.countFor(live),
         lotType: filters.lotType,
         stale: live?.isStaleAt(now) ?? false,
+        frozen: frozen.contains(carpark.number),
         onTap: () => context.push(Routes.carpark(carpark.number)),
       ),
     );
@@ -285,6 +291,7 @@ class _Pin extends StatelessWidget {
     required this.count,
     required this.lotType,
     required this.stale,
+    required this.frozen,
     required this.onTap,
     this.selected = false,
   });
@@ -297,6 +304,8 @@ class _Pin extends StatelessWidget {
   final LotType lotType;
   final bool stale;
 
+  /// Counts unchanged for days: dimmed like a stale pin, and said aloud.
+  final bool frozen;
   final VoidCallback onTap;
 
   @override
@@ -312,14 +321,15 @@ class _Pin extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Carpark $number, ${selected ? 'selected, ' : ''}'
-          '${level == AvailabilityLevel.unknown ? 'no live data' : '$label free $lots'}',
+          '${level == AvailabilityLevel.unknown ? 'no live data' : '$label free $lots'}'
+          '${frozen ? ', may not be live' : ''}',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Center(
           child: Opacity(
-            opacity: stale ? 0.55 : 1,
+            opacity: stale || frozen ? 0.55 : 1,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: colour,

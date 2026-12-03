@@ -6,6 +6,7 @@ import '../../core/clock.dart';
 import '../../core/formatting.dart';
 import '../../core/palette.dart';
 import '../../data/live_feed.dart';
+import '../../data/reference_snapshots.dart';
 import '../../domain/carpark_info.dart';
 import 'live_widgets.dart';
 
@@ -37,6 +38,8 @@ class CarparkRow extends ConsumerWidget {
     final details = [
       if (from != null) formatDistance(const Distance()(from, carpark.location)),
       if (stale) 'not updated recently',
+      if (ref.watch(frozenCarparksProvider).contains(carpark.number))
+        'may not be live',
     ].join(' · ');
     return InkWell(
       onTap: onTap,

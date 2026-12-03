@@ -8,6 +8,7 @@ import '../../core/palette.dart';
 import '../../core/router.dart';
 import '../../data/carpark_directory.dart';
 import '../../data/live_feed.dart';
+import '../../data/reference_snapshots.dart';
 import '../../data/low_lot_alerts_background.dart';
 import '../../data/saved_carparks_store.dart';
 import '../../domain/carpark_info.dart';
@@ -90,6 +91,7 @@ class _SavedCard extends ConsumerWidget {
     final live = feed.current?.availabilityOf(saved.number);
     final trend = feed.carTrendOf(saved.number);
     final stale = live?.isStaleAt(ref.watch(clockProvider)()) ?? false;
+    final frozen = ref.watch(frozenCarparksProvider).contains(saved.number);
     final text = Theme.of(context).textTheme;
     final palette = CarparkPalette.of(context);
     final address = info?.address ?? 'No longer in the carpark list';
@@ -125,7 +127,12 @@ class _SavedCard extends ConsumerWidget {
                           ),
                         const SizedBox(height: 4),
                         if (trend != null) TrendLine(trend),
-                        if (live != null)
+                        if (live != null && frozen)
+                          Text(
+                            'Count unchanged for days, may not be live',
+                            style: text.bodySmall?.copyWith(color: palette.low),
+                          )
+                        else if (live != null)
                           Text(
                             stale
                                 ? 'Not updated since ${formatSingaporeClock(live.updatedAt)}'

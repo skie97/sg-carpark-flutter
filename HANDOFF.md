@@ -35,6 +35,7 @@ Without `-n androidx.work.systemjobscheduler` the job isn't found. Before the wi
 
 4. **Show on map** (detail → Find map centred on that carpark, sheet "Near BE12" listing its neighbours) is covered by widget tests but **not yet checked on a device**: both emulators were stuck when it was built.
 5. **Following the user's position** is also untested on a device. Location is now a stream (a fix after every 10 m moved, high accuracy, stopped while the app is hidden). The map follows the user until they pan or zoom it by hand; My location or the sheet's ✕ turns following back on. Before this, location was read once, from Android's cached last-known fix, so it never updated.
+6. **The frozen-count flag** is untested on a device; the rule was checked against live data (it flags TB23, BM28 and BM30, not BE12 or B27).
 
 All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
 
@@ -43,6 +44,7 @@ All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios 
 - **§2's merge rule ("keep the latest `update_datetime`") would lose data.** A carpark number can appear twice, with car lots in one entry and motorcycle/heavy lots in the other (seen: C14M). The app merges per carpark *and lot type*, keeping the latest of each.
 - `lots_available` can exceed `total_lots` (seen: A88 motorcycles, 64 of 46), so ratios are capped at 100%. Unknown lot types (`S`) are ignored.
 - `update_datetime` has no timezone; it is Singapore time.
+- **About 12% of carparks report frozen counts** (checked 2026-12-03: 248 of 2,010). Their numbers stay identical for days while `update_datetime` keeps moving, so the 30-minute stale rule never catches them. Examples: TB23 at 27/50 car lots, BM30 at 16/41, BM28 at 0 for every lot type, all unchanged since at least 26 Nov (all three are around Bukit Merah Central / Depot Road). The app now flags a carpark whose every lot type is identical now, 30 min ago, a day ago and a week ago: "Count unchanged for days, may not be live" on Detail and Saved, "may not be live" in lists, and a dimmed pin. The day/week-ago pair costs 2 calls a day, made on the poll tick after the first live snapshot. The history service can replace this with an exact "unchanged since" time.
 - Metadata: 2,276 rows, with the field names as listed in §2. 2,000 of the ~2,010 live carparks join to it; the other ~10 have no location.
 - **§6's examples assume `BE` = Bedok, but BE carparks are in Bishan.** `BE1` still matches by prefix (BE10–BE19). The Bedok North carparks are B27, B28, B40 and so on.
 

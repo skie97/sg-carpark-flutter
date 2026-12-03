@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/clock.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'data/live_feed.dart';
 import 'data/low_lot_alerts_background.dart';
+import 'data/reference_snapshots.dart';
 import 'data/saved_carparks_store.dart';
 
 class CarparkApp extends ConsumerWidget {
@@ -70,11 +72,20 @@ class _LiveFeedPollingState extends ConsumerState<LiveFeedPolling> {
 
   void _start() {
     _stop();
+    _poll();
+    _timer = Timer.periodic(LiveFeedPolling.tick, (_) => _poll());
+  }
+
+  void _poll() {
     unawaited(ref.read(liveFeedProvider.notifier).refresh());
-    _timer = Timer.periodic(
-      LiveFeedPolling.tick,
-      (_) => unawaited(ref.read(liveFeedProvider.notifier).refresh()),
-    );
+    // Only once a live snapshot is in, so the two reference calls land a
+    // tick after the live pair rather than in the same 10 s rate window.
+    // load() is a no-op while the day's pair is fresh.
+    if (ref.read(liveFeedProvider).current != null) {
+      unawaited(
+        ref.read(referenceSnapshotsProvider.notifier).load(ref.read(clockProvider)()),
+      );
+    }
   }
 
   void _stop() {

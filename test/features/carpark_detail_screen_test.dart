@@ -73,6 +73,29 @@ void main() {
     expect(find.text('Not updated for over 30 min'), findsOneWidget);
   });
 
+  testWidgets('should_warn_when_counts_have_not_changed_in_days', (
+    tester,
+  ) async {
+    // Every past snapshot (30 min, a day, a week ago) equals the current one.
+    await pumpCarparkApp(
+      tester,
+      location: Routes.carpark('BE14'),
+      halfHourAgo: defaultCurrent(),
+    );
+    await tester.pump(const Duration(seconds: 20)); // next poll tick
+    await tester.pumpAndSettle();
+
+    expect(find.text('Count unchanged for days, may not be live'), findsOneWidget);
+  });
+
+  testWidgets('should_not_warn_when_counts_are_changing', (tester) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE14'));
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('may not be live'), findsNothing);
+  });
+
   testWidgets('should_show_full_label_when_no_lots_free', (tester) async {
     await pumpCarparkApp(tester, location: Routes.carpark('HE12'));
 

@@ -254,4 +254,25 @@ void main() {
       expect(_mapCentre(tester), he12.location);
     });
   });
+
+  testWidgets('should_say_a_frozen_carparks_pin_may_not_be_live', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpCarparkApp(
+      tester,
+      location: Routes.findCarpark('BE14'),
+      halfHourAgo: defaultCurrent(),
+    );
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.bySemanticsLabel(
+        'Carpark BE14, selected, 85 free car lots, may not be live',
+      ),
+      findsOneWidget,
+    );
+    semantics.dispose();
+  });
 }
