@@ -363,6 +363,11 @@ class _TrendCard extends StatelessWidget {
               ),
             if (bars.any((b) => b.car != null)) ...[
               const SizedBox(height: 16),
+              Text(
+                'Past ${historyWindow.inHours} hours',
+                style: text.labelLarge?.copyWith(color: palette.muted),
+              ),
+              const SizedBox(height: 8),
               _LotHistoryBars(bars: bars),
             ],
           ],
@@ -372,7 +377,7 @@ class _TrendCard extends StatelessWidget {
   }
 }
 
-/// Free car lots every 5 minutes, then now: one bar each, its height the
+/// Free car lots every 15 minutes over the past 3 hours, then now: one bar each, its height the
 /// share of lots free. Only the first and last bars are labelled; the full
 /// series is in the semantics label.
 class _LotHistoryBars extends StatelessWidget {
@@ -395,7 +400,9 @@ class _LotHistoryBars extends StatelessWidget {
         .join(', ');
     return Semantics(
       container: true,
-      label: 'Free car lots every 5 minutes: $description',
+      label:
+          'Free car lots every ${historyStep.inMinutes} minutes over the past '
+          '${historyWindow.inHours} hours: $description',
       child: ExcludeSemantics(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,18 +1,19 @@
-/// Free lots at one carpark over the last half hour, in 5-minute steps: the
+/// Free lots at one carpark over the past 3 hours, in 15-minute steps: the
 /// detail screen's bars.
 library;
 
 import 'live_snapshot.dart';
 import 'lots.dart';
 
-const historyStep = Duration(minutes: 5);
-const _historySlotCount = 6;
+const historyStep = Duration(minutes: 15);
+const historyWindow = Duration(hours: 3);
+final _historySlotCount = historyWindow.inMinutes ~/ historyStep.inMinutes;
 
-/// The past times the bars show, oldest first: the six 5-minute boundaries
-/// ending at or just before [now] (e.g. 13:45 … 14:10 for 14:11). The
-/// current reading follows them as the last bar.
+/// The past times the bars show, oldest first: the twelve 15-minute
+/// boundaries ending at or just before [now] (e.g. 11:15 … 14:00 for 14:11).
+/// The current reading follows them as the last bar.
 ///
-/// Boundaries rather than `now − 5 min` steps, so the same times recur from
+/// Boundaries rather than `now − 15 min` steps, so the same times recur from
 /// one minute to the next and each past snapshot is fetched only once.
 List<DateTime> historySlots(DateTime now) {
   final utc = now.toUtc();

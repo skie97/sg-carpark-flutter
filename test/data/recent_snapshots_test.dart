@@ -41,11 +41,11 @@ void main() {
       container.read(recentSnapshotsProvider.notifier);
   Map<DateTime, LiveSnapshot> state() => container.read(recentSnapshotsProvider);
 
-  test('should_fetch_each_history_slot_once_oldest_first', () async {
+  test('should_fetch_each_history_slot_once_newest_first', () async {
     await recent().load(now);
 
-    expect(source.calls, historySlots(now));
-    expect(state().keys, historySlots(now));
+    expect(source.calls, historySlots(now).reversed);
+    expect(state().keys, unorderedEquals(historySlots(now)));
   });
 
   test('should_not_refetch_cached_slots_on_a_second_load', () async {
@@ -57,25 +57,32 @@ void main() {
 
     await recent().load(now.add(const Duration(minutes: 5)));
     expect(source.calls, [DateTime.utc(2026, 12, 2, 14, 15)]);
+    expect(
+      state().keys,
+      unorderedEquals(historySlots(now.add(const Duration(minutes: 5)))),
+    );
   });
 
   test('should_drop_slots_that_left_the_window', () async {
     await recent().load(now);
     await recent().load(now.add(const Duration(minutes: 10)));
 
-    expect(state().keys, historySlots(now.add(const Duration(minutes: 10))));
+    expect(
+      state().keys,
+      unorderedEquals(historySlots(now.add(const Duration(minutes: 10)))),
+    );
   });
 
-  test('should_stop_fetching_after_a_failure_and_keep_what_it_has', () async {
-    final slots = historySlots(now);
-    source.failAt[slots[2]] = const LiveFetchFailure(
+  test('should_stop_fetching_after_a_failure_and_keep_the_newest_slots', () async {
+    final newestFirst = historySlots(now).reversed.toList();
+    source.failAt[newestFirst[2]] = const LiveFetchFailure(
       LiveFetchFailureKind.rateLimited,
     );
 
     await recent().load(now);
 
-    expect(source.calls, slots.take(3));
-    expect(state().keys, slots.take(2));
+    expect(source.calls, newestFirst.take(3));
+    expect(state().keys, unorderedEquals(newestFirst.take(2)));
   });
 
   test('should_share_one_load_between_concurrent_callers', () async {
@@ -85,6 +92,6 @@ void main() {
     source.gate!.complete();
     await Future.wait([first, second]);
 
-    expect(source.calls, historySlots(now));
+    expect(source.calls, historySlots(now).reversed);
   });
 }

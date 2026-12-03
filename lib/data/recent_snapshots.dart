@@ -1,4 +1,4 @@
-/// Past snapshots for the detail screen's 5-minute bars, fetched lazily (only
+/// Past snapshots for the detail screen's 15-minute bars, fetched lazily (only
 /// when a detail screen asks) and kept in memory keyed by slot time. One
 /// snapshot covers every carpark, so opening another carpark costs nothing.
 ///
@@ -23,8 +23,9 @@ class RecentSnapshotsNotifier extends Notifier<Map<DateTime, LiveSnapshot>> {
   @override
   Map<DateTime, LiveSnapshot> build() => const {};
 
-  /// Fetches the snapshots for [historySlots] of [now] that aren't cached and
-  /// drops ones that have left the window. Never throws: on a failure it
+  /// Fetches the snapshots for [historySlots] of [now] that aren't cached,
+  /// newest first so the bars nearest "now" fill in first and survive a
+  /// failure, and drops ones that have left the window. Never throws: on a failure it
   /// keeps what it has, and the next call tries the missing slots again.
   Future<void> load(DateTime now) =>
       _inFlight ??= _load(now).whenComplete(() => _inFlight = null);
@@ -37,7 +38,7 @@ class RecentSnapshotsNotifier extends Notifier<Map<DateTime, LiveSnapshot>> {
     final source = ref.read(liveAvailabilitySourceProvider);
     final spacing = ref.read(recentSnapshotSpacingProvider);
     var first = true;
-    for (final slot in slots) {
+    for (final slot in slots.reversed) {
       if (state.containsKey(slot)) continue;
       if (!first) await Future<void>.delayed(spacing);
       first = false;

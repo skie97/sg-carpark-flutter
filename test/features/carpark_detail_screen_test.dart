@@ -27,17 +27,19 @@ void main() {
     expect(find.text('Filling fast'), findsOneWidget);
   });
 
-  testWidgets('should_show_free_lots_every_five_minutes_with_now_last', (
+  testWidgets('should_show_free_lots_every_15_minutes_for_3_hours_with_now_last', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
 
+    expect(find.text('Past 3 hours'), findsOneWidget);
     // The harness answers every past time with the half-hour-ago snapshot.
     expect(
       find.bySemanticsLabel(
-        'Free car lots every 5 minutes: 21:45 50, 21:50 50, 21:55 50, '
-        '22:00 50, 22:05 50, 22:10 50, now 30',
+        'Free car lots every 15 minutes over the past 3 hours: '
+        '19:15 50, 19:30 50, 19:45 50, 20:00 50, 20:15 50, 20:30 50, '
+        '20:45 50, 21:00 50, 21:15 50, 21:30 50, 21:45 50, 22:00 50, now 30',
       ),
       findsOneWidget,
     );
@@ -113,7 +115,7 @@ void main() {
 
   testWidgets('should_save_and_unsave_carpark', (tester) async {
     final app = await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
-    await tester.ensureVisible(find.text('Save'));
+    await tester.scrollUntilVisible(find.text('Save'), 200);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Save'));
