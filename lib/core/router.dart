@@ -10,6 +10,10 @@ import '../features/search/search_screen.dart';
 /// Every route path, in one place.
 abstract final class Routes {
   static const find = '/find';
+
+  /// The Find map centred on one carpark, listing its neighbours.
+  static String findCarpark(String number) =>
+      Uri(path: find, queryParameters: {'carpark': number}).toString();
   static const saved = '/saved';
   static const search = '/search';
   static String carpark(String number) =>
@@ -31,7 +35,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: Routes.find,
-                builder: (_, _) => const FindMapScreen(),
+                builder: (_, state) =>
+                    FindMapScreen(focus: state.uri.queryParameters['carpark']),
               ),
             ],
           ),

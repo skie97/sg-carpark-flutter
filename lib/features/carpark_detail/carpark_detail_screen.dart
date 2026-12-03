@@ -124,7 +124,16 @@ class _DetailState extends ConsumerState<_Detail> {
             ),
           ],
         ),
-        actions: const [_RefreshButton()],
+        actions: [
+          IconButton(
+            tooltip: 'Show on map',
+            icon: const Icon(Icons.map_outlined),
+            // go, not push: switches to the Find tab instead of stacking a
+            // second map above this screen.
+            onPressed: () => context.go(Routes.findCarpark(info.number)),
+          ),
+          const _RefreshButton(),
+        ],
       ),
       body: Column(
         children: [

@@ -40,8 +40,14 @@ const _nearestCount = 20;
 ///
 /// The map shows at once (central Singapore) and moves to the user when their
 /// location arrives, so a slow first fix never blocks it.
+///
+/// With a [focus] carpark (opened from its detail screen) the map centres on
+/// it instead, marks its pin, and lists its neighbours by distance from it.
 class FindMapScreen extends ConsumerStatefulWidget {
-  const FindMapScreen({super.key});
+  const FindMapScreen({super.key, this.focus});
+
+  /// Carpark number to centre on; an unknown number is ignored.
+  final String? focus;
 
   @override
   ConsumerState<FindMapScreen> createState() => _FindMapState();
@@ -50,8 +56,32 @@ class FindMapScreen extends ConsumerStatefulWidget {
 class _FindMapState extends ConsumerState<FindMapScreen> {
   static const _locatedZoom = 16.0;
 
+  /// Past `disableClusteringAtZoom`, so every neighbour shows its own pin.
+  static const _focusedZoom = 17.0;
+
   final _map = MapController();
   var _mapReady = false;
+
+  /// The focus carpark the camera last moved to, so it moves once per focus
+  /// and the user can pan away afterwards.
+  String? _centredOn;
+
+  @override
+  void didUpdateWidget(FindMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focus != widget.focus) _centredOn = null;
+  }
+
+  CarparkInfo? _focusedIn(Map<String, CarparkInfo>? directory) => switch (widget.focus) {
+    final number? => directory?[number],
+    null => null,
+  };
+
+  void _centreOn(CarparkInfo carpark) {
+    if (!_mapReady || _centredOn == carpark.number) return;
+    _centredOn = carpark.number;
+    _map.move(carpark.location, _focusedZoom);
+  }
 
   @override
   void dispose() {
@@ -63,14 +93,29 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   /// arrives after the first build but before the map is ready.
   void _onMapReady() {
     _mapReady = true;
+    if (_focusedIn(ref.read(carparkDirectoryProvider).value) case final focused?) {
+      _centreOn(focused);
+      return;
+    }
     final point = ref.read(userLocationProvider).value?.pointIfKnown;
     if (point != null) _map.move(point, _locatedZoom);
   }
 
   @override
   Widget build(BuildContext context) {
+    final directory = ref.watch(carparkDirectoryProvider).value;
+    final focused = _focusedIn(directory);
+    if (focused != null && _mapReady && _centredOn != focused.number) {
+      // The directory arrived after the map was ready.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _centreOn(focused);
+      });
+    }
+
     ref.listen(userLocationProvider, (previous, next) {
       final point = next.value?.pointIfKnown;
+      // A late fix must not pull the map away from a chosen carpark.
+      if (_focusedIn(ref.read(carparkDirectoryProvider).value) != null) return;
       if (_mapReady && point != null && point != previous?.value?.pointIfKnown) {
         _map.move(point, _locatedZoom);
       }
@@ -81,10 +126,12 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     final filters = ref.watch(findFiltersProvider);
     final snapshot = ref.watch(liveFeedProvider.select((f) => f.current));
     final now = ref.watch(clockProvider)();
-    final carparks = ref.watch(carparkDirectoryProvider).value?.values ?? const [];
+    final carparks = directory?.values ?? const <CarparkInfo>[];
+    // The focused carpark gets its own layer, whatever the filters say.
     final visible = [
       for (final carpark in carparks)
-        if (filters.matches(carpark, snapshot?.availabilityOf(carpark.number)))
+        if (carpark.number != focused?.number &&
+            filters.matches(carpark, snapshot?.availabilityOf(carpark.number)))
           carpark,
     ];
     final sheetTitle = switch (location) {
@@ -104,8 +151,10 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
           FlutterMap(
             mapController: _map,
             options: MapOptions(
-              initialCenter: userPoint ?? singaporeCentre,
-              initialZoom: userPoint == null ? 12 : _locatedZoom,
+              initialCenter: focused?.location ?? userPoint ?? singaporeCentre,
+              initialZoom: focused != null
+                  ? _focusedZoom
+                  : (userPoint == null ? 12 : _locatedZoom),
               minZoom: 11,
               maxZoom: 19,
               cameraConstraint: CameraConstraint.containCenter(bounds: _singaporeBounds),
@@ -142,6 +191,10 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                     ),
                   ],
                 ),
+              if (focused != null)
+                MarkerLayer(
+                  markers: [_pinFor(focused, snapshot, filters, now, selected: true)],
+                ),
             ],
           ),
           const _StatusBarScrim(),
@@ -150,6 +203,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
               children: [
                 _SearchBar(
                   onLocate: () {
+                    if (focused != null) context.go(Routes.find);
                     if (userPoint != null) _map.move(userPoint, _locatedZoom);
                     // Ask again; the listener above moves the map if the
                     // user has moved. The map stays mounted meanwhile.
@@ -163,9 +217,10 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
           ),
           _NearestSheet(
             carparks: visible,
-            from: userPoint ?? singaporeCentre,
-            measureDistance: userPoint != null,
-            title: sheetTitle,
+            from: focused?.location ?? userPoint ?? singaporeCentre,
+            measureDistance: focused != null || userPoint != null,
+            title: focused != null ? 'Near ${focused.number}' : sheetTitle,
+            onClearFocus: focused != null ? () => context.go(Routes.find) : null,
           ),
         ],
       ),
@@ -176,16 +231,18 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     CarparkInfo carpark,
     LiveSnapshot? snapshot,
     FindFilters filters,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool selected = false,
+  }) {
     final live = snapshot?.availabilityOf(carpark.number);
     return Marker(
       key: ValueKey(carpark.number),
       point: carpark.location,
-      width: 48,
-      height: 44,
+      width: selected ? 60 : 48,
+      height: selected ? 52 : 44,
       child: _Pin(
         number: carpark.number,
+        selected: selected,
         count: filters.countFor(live),
         lotType: filters.lotType,
         stale: live?.isStaleAt(now) ?? false,
@@ -203,9 +260,13 @@ class _Pin extends StatelessWidget {
     required this.lotType,
     required this.stale,
     required this.onTap,
+    this.selected = false,
   });
 
   final String number;
+
+  /// The carpark the map was opened for: ringed and slightly larger.
+  final bool selected;
   final LotCount? count;
   final LotType lotType;
   final bool stale;
@@ -223,7 +284,7 @@ class _Pin extends StatelessWidget {
     final lots = lotType == LotType.motorcycle ? 'motorcycle lots' : 'car lots';
     return Semantics(
       button: true,
-      label: 'Carpark $number, '
+      label: 'Carpark $number, ${selected ? 'selected, ' : ''}'
           '${level == AvailabilityLevel.unknown ? 'no live data' : '$label free $lots'}',
       excludeSemantics: true,
       child: GestureDetector(
@@ -236,17 +297,23 @@ class _Pin extends StatelessWidget {
               decoration: BoxDecoration(
                 color: colour,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white, width: 1.5),
-                boxShadow: const [BoxShadow(blurRadius: 3, color: Color(0x40000000))],
+                border: Border.all(color: Colors.white, width: selected ? 2 : 1.5),
+                // White then ink ring: visible on both the Default and Night maps.
+                boxShadow: [
+                  if (selected) const BoxShadow(color: SignageColours.ink, spreadRadius: 2.5),
+                  const BoxShadow(blurRadius: 3, color: Color(0x40000000)),
+                ],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: selected
+                    ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3)
+                    : const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: condensedFontFamily,
                     fontWeight: FontWeight.w700,
-                    fontSize: 15,
+                    fontSize: selected ? 18 : 15,
                     color: Colors.white,
                   ),
                 ),
@@ -430,6 +497,7 @@ class _NearestSheet extends StatelessWidget {
     required this.from,
     required this.measureDistance,
     required this.title,
+    required this.onClearFocus,
   });
 
   final List<CarparkInfo> carparks;
@@ -440,6 +508,9 @@ class _NearestSheet extends StatelessWidget {
   /// Show distances only when [from] is the user, not the fallback centre.
   final bool measureDistance;
   final String title;
+
+  /// Returns to the user's surroundings; null when no carpark is focused.
+  final VoidCallback? onClearFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -473,8 +544,18 @@ class _NearestSheet extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Text(title, style: text.titleMedium),
+              padding: EdgeInsets.fromLTRB(16, onClearFocus == null ? 4 : 0, 4, 0),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title, style: text.titleMedium)),
+                  if (onClearFocus != null)
+                    IconButton(
+                      tooltip: 'Show nearest to me',
+                      icon: const Icon(Icons.close),
+                      onPressed: onClearFocus,
+                    ),
+                ],
+              ),
             ),
             // Tile attribution lives here because the sheet covers the map's
             // bottom edge; OneMap's terms require the logo and this text.

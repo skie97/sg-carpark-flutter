@@ -106,6 +106,18 @@ void main() {
     expect(await app.container.read(savedCarparksProvider.future), isEmpty);
   });
 
+  testWidgets('should_show_carpark_and_its_neighbours_on_the_map', (
+    tester,
+  ) async {
+    await pumpCarparkApp(tester, location: Routes.carpark('BE12'));
+
+    await tester.tap(find.byTooltip('Show on map'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Near BE12'), findsOneWidget);
+    expect(find.text('220 m'), findsOneWidget);
+  });
+
   testWidgets('should_say_not_found_for_unknown_carpark', (tester) async {
     await pumpCarparkApp(tester, location: Routes.carpark('NOPE'));
 

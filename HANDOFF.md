@@ -33,6 +33,8 @@ Without `-n androidx.work.systemjobscheduler` the job isn't found. Before the wi
 2. **API key:** the header is `x-api-key` (data.gov.sg docs). The docs only show it on v2 URLs, so whether v1 honours a key is untested. The docs also say not to put keys in client code, so a production key belongs behind the history service.
 3. **OneMap terms:** tiles need no key, but the terms of use mention registration for developers building apps "using the API". Confirm with SLA (onemap@sla.gov.sg) whether plain tile use in a published app needs it.
 
+4. **Show on map** (detail → Find map centred on that carpark, sheet "Near BE12" listing its neighbours) is covered by widget tests but **not yet checked on a device**: both emulators were stuck when it was built.
+
 All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
 
 ### What checking the API found (answers to §7)
