@@ -62,6 +62,7 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
   shared_preferences_platform_interface: ^2.4.2
+  flutter_launcher_icons: ^0.14.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -124,3 +125,19 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# App icon, generated from assets/icon/ (sources: app_icon*.svg, rendered to
+# 1024 px PNGs). Regenerate with `dart run flutter_launcher_icons`.
+flutter_launcher_icons:
+  android: true
+  image_path_android: assets/icon/app_icon.png
+  # Adaptive icon (Android 8+): the tile colour behind the artwork, which is
+  # padded so every launcher mask shape keeps it whole.
+  adaptive_icon_background: "#142A36"
+  adaptive_icon_foreground: assets/icon/app_icon_foreground.png
+  # The foreground PNG is already padded to the safe zone; no extra inset.
+  adaptive_icon_foreground_inset: 0
+  ios: true
+  # iOS rounds icons itself and rejects transparency: full-bleed square.
+  image_path_ios: assets/icon/app_icon_ios.png
+  remove_alpha_ios: true
