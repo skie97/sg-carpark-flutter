@@ -83,6 +83,17 @@ To rebuild the bundled HDB carpark metadata (`assets/carparks.json`), run `dart 
 
 The app has been built and checked only on Android. iOS has never been built.
 
+## License and attribution
+
+The code is under the [MIT License](LICENSE).
+
+These parts are under their own terms, not the MIT License:
+
+- **Fonts:** Barlow and Barlow Semi Condensed in `assets/fonts/` are under the SIL Open Font License ([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)).
+- **HDB carpark data:** contains information from Carpark Availability and HDB Carpark Information, accessed from [data.gov.sg](https://data.gov.sg), which is made available under the terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence).
+- **Mall and URA carpark data:** from [LTA DataMall](https://datamall.lta.gov.sg), under the Singapore Open Data Licence and DataMall's Terms of Service for API and SDK.
+- **Map tiles:** © [OneMap](https://www.onemap.gov.sg), Singapore Land Authority, under OneMap's terms of use. The app shows the OneMap logo and attribution on the map.
+
 ## More detail
 
 [`HANDOFF.md`](HANDOFF.md) has the full design brief, the current status, what testing the APIs found, and open questions.
