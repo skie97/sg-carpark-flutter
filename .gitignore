@@ -57,3 +57,6 @@ proxy/function.zip
 
 # Build-time --dart-define values (proxy URL); passed via --dart-define-from-file
 app_defines.json
+
+# Raw scanner output from security reviews; the summary is SECURITY_REVIEW.md
+security-review/
