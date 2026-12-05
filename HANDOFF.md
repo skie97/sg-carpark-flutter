@@ -154,6 +154,13 @@ tool/          build_carparks_json.(dart|py)  → assets/carparks.json
 2. Confirm the API-key header name and whether v1 is rate-limited. Also check whether a v2 real-time carpark endpoint (`api-open.data.gov.sg/v2/real-time/api/carpark-availability`) is now the recommended one.
 3. Confirm the metadata dataset's field names and total row count.
 
+## Mall and URA carparks (LTA DataMall), decided 2026-12-04
+
+- **What:** add DataMall's LTA carparks (about 40 malls and developments: Orchard, Marina, HarbourFront, Jurong Lake District and others) and URA carparks (about 92) to the app. HDB data stays on data.gov.sg: a 20-minute comparison on 2026-12-04 found DataMall's HDB rows show the same frozen counts and add nothing.
+- **No totals:** DataMall gives free lots only. Mall/URA pins are blue at 30 or more free, orange-red at 1–29, grey "Full" at 0. Detail shows the count with no fill bar or %, and search matches mall names.
+- **Proxy, not a service:** the DataMall `AccountKey` can't ship in the app, so `proxy/` holds a stdlib-only Python AWS Lambda behind a Function URL (ap-southeast-1), within the free tier. It filters to LTA and URA and caches for 60 s (DataMall updates once a minute). If DataMall fails, it serves the last good copy. See `proxy/README.md` for the response format and deployment.
+- **No history:** the history service is shelved for cost. DataMall has no past data, so mall history is lost. HDB history can still be backfilled from data.gov.sg later.
+
 ## Later (not this phase)
 
 A separate history API service (Jerome is building it) will backfill snapshots and collect them by cron. It will expose per-carpark weekday × hour profiles. When it exists, add back:

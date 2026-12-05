@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local secrets (e.g. LTA DataMall AccountKey) - never commit
+.env
+.env.*
+!.env.example
+
+# Built from proxy/mall_carparks.py for upload; rebuild rather than commit
+proxy/function.zip
+
