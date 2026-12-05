@@ -206,6 +206,50 @@ void main() {
       expect(find.text('220 m'), findsOneWidget); // BE14 from BE12
     });
 
+    testWidgets('should_glide_to_a_nearby_fix_over_a_second', (tester) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, be12.location);
+      // ~100 m north: a fix that a 1 s glide should cover.
+      const next = LatLng(1.3339, 103.9330);
+
+      updates.add(const Located(next));
+      // One pump delivers the fix and starts the glide; then half its length.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final halfway = _mapCentre(tester).latitude;
+      expect(halfway, greaterThan(be12.location.latitude + 0.0002));
+      expect(halfway, lessThan(next.latitude - 0.0002));
+      // The dot glides with the camera, so it stays centred while following.
+      expect(
+        tester.getCenter(find.bySemanticsLabel('Your location')),
+        offsetMoreOrLessEquals(tester.getCenter(find.byType(FlutterMap)), epsilon: 2),
+      );
+
+      await tester.pumpAndSettle();
+      expect(_mapCentre(tester), next);
+    });
+
+    testWidgets('should_jump_to_a_far_fix', (tester) async {
+      await pumpCarparkApp(
+        tester,
+        location: Routes.find,
+        userLocationUpdates: updates.stream,
+      );
+      await moveTo(tester, be12.location);
+
+      updates.add(Located(he12.location)); // ~13 km away
+      await tester.pump();
+      await tester.pump();
+
+      expect(_mapCentre(tester), he12.location);
+    });
+
     testWidgets('should_stop_following_once_the_user_pans_the_map', (
       tester,
     ) async {

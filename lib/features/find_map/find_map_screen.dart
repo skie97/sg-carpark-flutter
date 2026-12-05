@@ -17,6 +17,7 @@ import '../../domain/lots.dart';
 import '../common/carpark_row.dart';
 import '../common/live_widgets.dart';
 import 'find_filters.dart';
+import 'user_glide.dart';
 
 /// Keeps the camera over Singapore.
 final _singaporeBounds = LatLngBounds(
@@ -52,7 +53,8 @@ class FindMapScreen extends ConsumerStatefulWidget {
   ConsumerState<FindMapScreen> createState() => _FindMapState();
 }
 
-class _FindMapState extends ConsumerState<FindMapScreen> {
+class _FindMapState extends ConsumerState<FindMapScreen>
+    with SingleTickerProviderStateMixin {
   static const _locatedZoom = 16.0;
 
   /// Past `disableClusteringAtZoom`, so every neighbour shows its own pin.
@@ -68,6 +70,25 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   /// Whether the camera follows the user as they move. Off once they pan the
   /// map themselves; back on with My location or on leaving a chosen carpark.
   var _following = true;
+
+  /// Where the user's dot is drawn: glides from fix to fix. Distances and the
+  /// nearest list use the latest fix itself, so they don't rebuild per frame.
+  late final _glide = UserGlide(vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    _glide.shown.addListener(_followGlide);
+  }
+
+  /// Keeps the camera on the gliding dot while following, at the user's zoom.
+  void _followGlide() {
+    final point = _glide.shown.value;
+    if (point == null || !_following || !_mapReady) return;
+    // Moving must not pull the map away from a chosen carpark.
+    if (_focusedIn(ref.read(carparksProvider).value) != null) return;
+    _map.move(point, _map.camera.zoom);
+  }
 
   @override
   void didUpdateWidget(FindMapScreen oldWidget) {
@@ -85,7 +106,8 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   /// Turns following on and centres on the user, if known.
   void _followUser() {
     _following = true;
-    final point = ref.read(userLocationProvider).value?.pointIfKnown;
+    final point =
+        _glide.shown.value ?? ref.read(userLocationProvider).value?.pointIfKnown;
     if (_mapReady && point != null) _map.move(point, _locatedZoom);
   }
 
@@ -102,6 +124,8 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
 
   @override
   void dispose() {
+    _glide.shown.removeListener(_followGlide);
+    _glide.dispose();
     _map.dispose();
     super.dispose();
   }
@@ -132,11 +156,14 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     ref.listen(userLocationProvider, (previous, next) {
       final point = next.value?.pointIfKnown;
       final previousPoint = previous?.value?.pointIfKnown;
-      // Moving must not pull the map away from a chosen carpark.
-      if (_focusedIn(ref.read(carparksProvider).value) != null) return;
-      if (!_following || !_mapReady || point == null || point == previousPoint) return;
+      if (point == null || point == previousPoint) return;
       // The first fix zooms in to the user; later ones keep the user's zoom.
-      _map.move(point, previousPoint == null ? _locatedZoom : _map.camera.zoom);
+      // The camera itself follows the glide (_followGlide).
+      final focused = _focusedIn(ref.read(carparksProvider).value);
+      if (previousPoint == null && _following && _mapReady && focused == null) {
+        _map.move(point, _locatedZoom);
+      }
+      _glide.moveTo(point, from: previousPoint);
     });
 
     final location = ref.watch(userLocationProvider).value;
@@ -202,17 +229,23 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                   builder: (_, markers) => _ClusterBubble(count: markers.length),
                 ),
               ),
-              if (userPoint != null)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: userPoint,
-                      width: 22,
-                      height: 22,
-                      child: const _UserDot(),
-                    ),
-                  ],
-                ),
+              // Rebuilt per glide frame on its own, not with the whole map.
+              ValueListenableBuilder<LatLng?>(
+                valueListenable: _glide.shown,
+                builder: (_, glided, _) => switch (glided ?? userPoint) {
+                  final point? => MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: point,
+                        width: 22,
+                        height: 22,
+                        child: const _UserDot(),
+                      ),
+                    ],
+                  ),
+                  null => const SizedBox.shrink(),
+                },
+              ),
               if (focused != null)
                 MarkerLayer(
                   markers: [

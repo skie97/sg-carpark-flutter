@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:hdb_carpark/data/user_location.dart';
@@ -23,6 +24,7 @@ class _FakeGeolocator extends GeolocatorPlatform {
   bool servicesOn = true;
   LocationPermission permission = LocationPermission.whileInUse;
   Position? lastKnown;
+  LocationSettings? askedWith;
   var positionsCancelled = false;
   late final positions = StreamController<Position>(
     onCancel: () => positionsCancelled = true,
@@ -42,14 +44,43 @@ class _FakeGeolocator extends GeolocatorPlatform {
       lastKnown;
 
   @override
-  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
-      positions.stream;
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    askedWith = locationSettings;
+    return positions.stream;
+  }
 }
 
 void main() {
   late _FakeGeolocator geolocator;
 
   setUp(() => geolocator = _FakeGeolocator());
+
+  group('fix settings', () {
+    test('should_ask_android_for_a_fix_every_second_after_two_metres', () {
+      final settings = fixSettingsFor(TargetPlatform.android) as AndroidSettings;
+
+      expect(settings.accuracy, LocationAccuracy.high);
+      expect(settings.distanceFilter, 2);
+      expect(settings.intervalDuration, const Duration(seconds: 1));
+    });
+
+    test('should_ask_ios_for_a_fix_after_two_metres', () {
+      final settings = fixSettingsFor(TargetPlatform.iOS);
+
+      expect(settings, isA<AppleSettings>());
+      expect(settings.accuracy, LocationAccuracy.high);
+      expect(settings.distanceFilter, 2);
+    });
+
+    test('should_watch_with_the_given_settings', () async {
+      final settings = fixSettingsFor(TargetPlatform.android);
+      final subscription = watchUserLocation(geolocator, settings: settings).listen((_) {});
+      await pumpEventQueue();
+
+      expect(geolocator.askedWith, same(settings));
+      await subscription.cancel();
+    });
+  });
 
   test('should_give_last_known_point_then_every_new_fix', () async {
     geolocator.lastKnown = _at(1.30, 103.80);

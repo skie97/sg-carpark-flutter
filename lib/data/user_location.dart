@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -45,12 +46,28 @@ final class LocationUnavailable extends UserLocation {
   final LocationProblem problem;
 }
 
-/// How the app asks for fixes: fine enough to tell neighbouring carparks
-/// apart, and a new fix only after moving 10 m, so standing still is quiet.
-const _fixSettings = LocationSettings(
-  accuracy: LocationAccuracy.high,
-  distanceFilter: 10,
-);
+/// How the app asks for fixes on [platform]: fine enough to tell
+/// neighbouring carparks apart, and often enough (every 2 m moved; on
+/// Android at most once a second) that the dot can glide between them
+/// rather than jump. Standing still stays quiet, and fixes stop whenever the
+/// app is hidden, so the cost is a little GPS work while the map is open.
+LocationSettings fixSettingsFor(TargetPlatform platform) => switch (platform) {
+  TargetPlatform.android => AndroidSettings(
+    accuracy: LocationAccuracy.high,
+    distanceFilter: _fixDistanceMetres,
+    intervalDuration: const Duration(seconds: 1),
+  ),
+  TargetPlatform.iOS || TargetPlatform.macOS => AppleSettings(
+    accuracy: LocationAccuracy.high,
+    distanceFilter: _fixDistanceMetres,
+  ),
+  _ => const LocationSettings(
+    accuracy: LocationAccuracy.high,
+    distanceFilter: _fixDistanceMetres,
+  ),
+};
+
+const _fixDistanceMetres = 2;
 
 /// The user's location as it changes: the last known point at once (it may
 /// be old, but puts the map near the user), then every new fix.
@@ -62,10 +79,13 @@ const _fixSettings = LocationSettings(
 ///
 /// Built on a controller rather than `async*`: a generator waiting in
 /// `await for` only sees a cancel at its next `yield`, so the GPS would stay
-/// on until the user next moved 10 m.
+/// on until the user next moved.
+///
+/// [settings] defaults to [fixSettingsFor] the current platform.
 Stream<UserLocation> watchUserLocation(
   GeolocatorPlatform geolocator, {
   Duration firstFixTimeout = const Duration(seconds: 20),
+  LocationSettings? settings,
 }) {
   late final StreamController<UserLocation> readings;
   StreamSubscription<Position?>? fixes;
@@ -88,7 +108,9 @@ Stream<UserLocation> watchUserLocation(
     if (lastKnown != null) readings.add(_located(lastKnown));
 
     fixes = geolocator
-        .getPositionStream(locationSettings: _fixSettings)
+        .getPositionStream(
+          locationSettings: settings ?? fixSettingsFor(defaultTargetPlatform),
+        )
         // null marks "no fix yet" from the timeout below.
         .map<Position?>((fix) => fix)
         .timeout(

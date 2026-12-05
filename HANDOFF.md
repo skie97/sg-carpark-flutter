@@ -34,7 +34,7 @@ Without `-n androidx.work.systemjobscheduler` the job isn't found. Before the wi
 3. **OneMap terms:** tiles need no key, but the terms of use mention registration for developers building apps "using the API". Confirm with SLA (onemap@sla.gov.sg) whether plain tile use in a published app needs it.
 
 4. **Show on map** (detail → Find map centred on that carpark, sheet "Near BE12" listing its neighbours) is covered by widget tests but **not yet checked on a device**: both emulators were stuck when it was built.
-5. **Following the user's position** is also untested on a device. Location is now a stream (a fix after every 10 m moved, high accuracy, stopped while the app is hidden). The map follows the user until they pan or zoom it by hand; My location or the sheet's ✕ turns following back on. Before this, location was read once, from Android's cached last-known fix, so it never updated.
+5. **Following the user's position** is also untested on a device. Location is now a stream (high accuracy, a fix after every 2 m moved and on Android at most once a second, stopped while the app is hidden). The dot and the following camera glide to each fix over 1 s, and jump to fixes over 300 m away (`lib/features/find_map/user_glide.dart`). The map follows the user until they pan or zoom it by hand; My location or the sheet's ✕ turns following back on. Before this, location was read once, from Android's cached last-known fix, so it never updated.
 6. **The frozen-count flag** is untested on a device; the rule was checked against live data (it flags TB23, BM28 and BM30, not BE12 or B27).
 
 All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
