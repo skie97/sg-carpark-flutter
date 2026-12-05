@@ -45,6 +45,7 @@ The proxy is in [`proxy/`](proxy/). It's a single Python file that uses only the
    - Set the timeout to 30 s.
    - Add the `LTA_DATAMALL_ACCOUNT_KEY` environment variable.
    - Create a Function URL with auth type NONE.
+   - Reserve concurrency of 2, so a flood of requests can't run up costs or overuse your DataMall key.
 3. Open the Function URL in a browser. It should return JSON with about 130 carparks.
 4. Put the URL in `app_defines.json` (next section).
 

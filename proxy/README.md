@@ -77,8 +77,15 @@ python -m unittest discover -s tests
      --invoked-via-function-url
    ```
    `--invoked-via-function-url` adds the first statement's condition.
-5. **Cap the blast radius:** the URL is public. The 60 s cache means each warm instance reads DataMall at most once a minute, whatever the traffic. Optionally, set reserved concurrency (e.g. 2) to bound instances further. New accounts sometimes can't reserve concurrency until their quota is raised.
-6. **Check:** open the Function URL in a browser. It should return JSON with about 130 carparks.
+5. **Cap concurrency (required):** the URL is public, and anyone can read it from the APK. The 60 s cache is per instance, so without a cap a flood of requests starts new instances, each reading DataMall with your key. That risks Lambda costs beyond the free tier and LTA throttling or revoking the key. Configuration → Concurrency and recursion detection → Edit → **Reserve concurrency: 2**. Or from CloudShell:
+   ```sh
+   aws lambda put-function-concurrency --function-name <name> --reserved-concurrent-executions 2
+   ```
+   Two instances are plenty for the app: a warm one answers from its cache in milliseconds. Requests beyond the cap get HTTP 429, and the app keeps showing its last mall data and backs off (1, 2, 4, … 16 min). So at most about 2 DataMall reads a minute, whatever the traffic.
+
+   If saving fails with an error about `UnreservedConcurrentExecution` below its minimum, the account is on AWS's starter concurrency limit (often 10), and nothing can be reserved until it's raised. Go to Service Quotas → AWS Lambda → Concurrent executions → Request increase at account level → 1000 (free, usually approved within a day or two), then reserve.
+6. **Spend alarm (recommended):** Billing and Cost Management → Budgets → Create budget → Use a template → **Zero spend budget**, with your email. You hear about any charge at all, such as abuse or a misconfiguration, instead of at the end of the month.
+7. **Check:** open the Function URL in a browser. It should return JSON with about 130 carparks.
 
 Update later by uploading a new zip (or `aws lambda update-function-code --function-name <name> --zip-file fileb://function.zip --region ap-southeast-1`).
 
