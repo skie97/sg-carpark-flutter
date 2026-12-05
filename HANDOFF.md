@@ -1,15 +1,23 @@
 # HDB Carpark App: handoff brief
 
-A Flutter app for Singapore HDB carparks. **This phase covers live data only.** Historical analysis will come later from a separate history API service (out of scope here; see "Later" below).
+A Flutter app for Singapore carparks: HDB carparks from data.gov.sg, plus LTA mall/development and URA carparks from LTA DataMall through a small proxy (`proxy/`). **This phase covers live data only.** Historical analysis will come later from a separate history API service (out of scope here; see "Later" below).
 
 Design canvas (private to Jerome): https://claude.ai/artifact/6XZkqgykXu1uVoEkVw3bj1
 The screens are described in full below, so the build doesn't depend on opening it.
 
 ---
 
-## Status (updated 2026-12-02, second pass)
+## Status (updated 2026-12-05)
 
-**All four phase 1 screens are built, pass 128 tests (`flutter analyze` clean), and run on an Android 15 emulator.** Phase 1 is done on Android. What remains is iOS, plus one decision before release (see "Still open").
+**Phase 1 is done on Android, and mall and URA carparks have been added (see "Mall and URA carparks" below).** There are 204 tests and `flutter analyze` is clean. The app runs on the Android 15 emulator and, as a release build, on a physical phone (OPPO/OnePlus CPH2765). What remains is iOS, plus the items under "Still open".
+
+### Done on 2026-12-05
+- **Mall and URA carparks**: the DataMall proxy is deployed (Lambda, ap-southeast-1, reserved concurrency 2) and the app shows its carparks everywhere HDB ones appear. A trend was tried for them and dropped. Checked on the emulator against the real proxy: search `suntec` → Suntec City 1,469 free, the detail screen with "Mall" badge and no fill bar, Show on map with nearby malls, and Saved. The proxy is polled about every 75 s (`mall-api GET live → 200` in logcat).
+- **Build settings** come from the git-ignored `app_defines.json` (`--dart-define-from-file`); see README.md. The Android Studio run configuration passes it.
+- **Launcher icon**: generated from `assets/icon/app_icon.svg` (see "Running it").
+- **Smoother location**: fixes every 2 m (at most once a second on Android), and the dot and camera glide between them over 1 s (`lib/features/find_map/user_glide.dart`).
+- **Security review** (`SECURITY_REVIEW.md`): no Critical or High findings. The Medium (unthrottled public proxy) is mitigated by reserved concurrency.
+- **Licence**: MIT (`LICENSE`); README credits the data, map and font sources.
 
 ### Checked on the emulator (`hdbcarpark_p8_api35`, Pixel 8, API 35)
 - Find: the map shows right away (central Singapore), then moves to the user when location arrives. It has clustered pins, filter chips, and a sheet of the nearest carparks with distances. If there's no location, the sheet says why (off / not allowed / no fix yet). Tiles are **OneMap** (Default; Night in dark mode), with the OneMap logo and attribution in the sheet.
@@ -34,10 +42,16 @@ Without `-n androidx.work.systemjobscheduler` the job isn't found. Before the wi
 3. **OneMap terms:** tiles need no key, but the terms of use mention registration for developers building apps "using the API". Confirm with SLA (onemap@sla.gov.sg) whether plain tile use in a published app needs it.
 
 4. **Show on map** (detail → Find map centred on that carpark, sheet "Near BE12" listing its neighbours) is covered by widget tests but **not yet checked on a device**: both emulators were stuck when it was built.
-5. **Following the user's position** is also untested on a device. Location is now a stream (high accuracy, a fix after every 2 m moved and on Android at most once a second, stopped while the app is hidden). The dot and the following camera glide to each fix over 1 s, and jump to fixes over 300 m away (`lib/features/find_map/user_glide.dart`). The map follows the user until they pan or zoom it by hand; My location or the sheet's ✕ turns following back on. Before this, location was read once, from Android's cached last-known fix, so it never updated.
+5. **Following the user's position**, including the new glide, is untested while actually moving (it's installed on the phone; walk or drive with the map open). Location is now a stream (high accuracy, a fix after every 2 m moved and on Android at most once a second, stopped while the app is hidden). The dot and the following camera glide to each fix over 1 s, and jump to fixes over 300 m away (`lib/features/find_map/user_glide.dart`). The map follows the user until they pan or zoom it by hand; My location or the sheet's ✕ turns following back on. Before this, location was read once, from Android's cached last-known fix, so it never updated.
 6. **The frozen-count flag** is untested on a device; the rule was checked against live data (it flags TB23, BM28 and BM30, not BE12 or B27).
+7. **Proxy failures are silent in the app**: the status banner only reports data.gov.sg failures (tagged `DEBT:` in `live_widgets.dart`). The proxy also doesn't log DataMall failures to CloudWatch (`DEBT:` in `proxy/mall_carparks.py`; security review F-002).
+8. **AWS spend alarm** not set up yet: Budgets → Zero spend budget (security review F-001, `proxy/README.md` step 6).
+9. **Notification icon**: low-lots alerts use the launcher icon as the status-bar icon, which Android shows as a white square. It needs a white-on-transparent icon.
+10. **App name** is still "HDB Carparks" (`android:label`), which no longer covers malls and URA.
+11. **Release signing** uses the debug key (`android/app/build.gradle.kts`; security review F-003). It needs a release keystore before distributing beyond your own phone.
+12. **README attribution wording** for data.gov.sg was written from memory; check it against data.gov.sg's licence page before publishing.
 
-All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios pubspec.yaml`).
+All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios proxy pubspec.yaml`).
 
 ### What checking the API found (answers to §7)
 - **v1 works** with and without `date_time`, including past times. **The v2 endpoint (`api-open.data.gov.sg/v2/real-time/api/carpark-availability`) returns 404**, so the app uses v1. Responses carry no rate-limit headers.
@@ -55,11 +69,18 @@ All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios 
 - Refresh never bypasses the one-call-a-minute limit; when there's nothing new it says "Up to date".
 - Map tiles come from OneMap (Default / Night) instead of OpenStreetMap: OSM's public tiles are for light use only, and OneMap is free, needs no key and covers exactly Singapore (zoom 11–19).
 - The 15-minute bars use fixed 15-minute boundaries (e.g. 23:00, 23:15) rather than now − 15 min steps, so each past snapshot is fetched once and reused from minute to minute.
+- The location glide is our own ~60 lines rather than `flutter_map_animations`: only the dot and camera animate, so pins and lists don't rebuild per frame.
 
 ### Running it
 - `flutter run -d <device> --dart-define-from-file=app_defines.json` (see README.md); `app_defines.json` holds `MALL_AVAILABILITY_URL` and, optionally, `DATA_GOV_SG_API_KEY`.
 - Rebuild the bundled carpark metadata: `dart run tool/build_carparks_json.dart` (writes `assets/carparks.json`; the app uses the same fetch code for its weekly refresh).
 - Emulator GPS: `adb emu geo fix` doesn't always reach a freshly booted image. Use Extended controls → Location → Set location if the map stays on central Singapore.
+- Release build onto a phone: `flutter build apk --release --dart-define-from-file=app_defines.json`, then `adb -s <device> install -r build/app/outputs/flutter-apk/app-release.apk`. OPPO/OnePlus phones ask on screen before a USB install; the command waits until you accept.
+- Launcher icon: edit `assets/icon/app_icon.svg`, then:
+  - Regenerate `app_icon_ios.svg` (full-bleed square, because iOS rejects transparency) and `app_icon_foreground.svg` (no tile, viewBox `-27 -27 174 174` to fit Android's adaptive safe zone).
+  - Render all three to 1024 px PNGs (resvg was used), then run `dart run flutter_launcher_icons`.
+  - Afterwards, revert `ios/Runner.xcodeproj/project.pbxproj`: the tool wrongly sets `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = AppIcon`.
+  - The OPPO/OnePlus launcher kept showing the old icon after an update. Restarting the phone or reinstalling the app clears its cache.
 
 ---
 
