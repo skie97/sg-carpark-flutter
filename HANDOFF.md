@@ -57,7 +57,7 @@ All known debt is tagged `DEBT:` in the code (`grep -rn "DEBT:" lib android ios 
 - The 15-minute bars use fixed 15-minute boundaries (e.g. 23:00, 23:15) rather than now − 15 min steps, so each past snapshot is fetched once and reused from minute to minute.
 
 ### Running it
-- `flutter run -d <device>`; optional key: `--dart-define=DATA_GOV_SG_API_KEY=…`.
+- `flutter run -d <device> --dart-define-from-file=app_defines.json` (see README.md); `app_defines.json` holds `MALL_AVAILABILITY_URL` and, optionally, `DATA_GOV_SG_API_KEY`.
 - Rebuild the bundled carpark metadata: `dart run tool/build_carparks_json.dart` (writes `assets/carparks.json`; the app uses the same fetch code for its weekly refresh).
 - Emulator GPS: `adb emu geo fix` doesn't always reach a freshly booted image. Use Extended controls → Location → Set location if the map stays on central Singapore.
 

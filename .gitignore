@@ -55,3 +55,5 @@ app.*.map.json
 # Built from proxy/mall_carparks.py for upload; rebuild rather than commit
 proxy/function.zip
 
+# Build-time --dart-define values (proxy URL); passed via --dart-define-from-file
+app_defines.json
