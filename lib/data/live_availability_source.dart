@@ -2,11 +2,11 @@
 library;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/config.dart';
 import '../domain/live_snapshot.dart';
+import 'json_requests.dart';
 
 enum LiveFetchFailureKind {
   /// HTTP 429: data.gov.sg's per-10-second rate limit was exceeded.
@@ -19,8 +19,8 @@ enum LiveFetchFailureKind {
   badResponse,
 }
 
-/// Why a fetch failed. Every failure from [LiveAvailabilitySource.fetch] is one
-/// of these.
+/// Why a fetch failed. Every failure from [LiveAvailabilitySource.fetch], and
+/// from the DataMall proxy's source, is one of these.
 class LiveFetchFailure implements Exception {
   const LiveFetchFailure(this.kind, [this.detail]);
 
@@ -40,9 +40,7 @@ abstract interface class LiveAvailabilitySource {
 }
 
 /// data.gov.sg v1 implementation. Every request is logged as one line
-/// (`carpark-api GET live → 200 in 640 ms`) with debugPrint, which shows in the
-/// `flutter run` console and `adb logcat`, so the one-live-call-per-minute rule
-/// and failure reasons can be checked on a device.
+/// (`carpark-api GET live → 200 in 640 ms`; see json_requests.dart).
 class DataGovSgLiveAvailabilitySource implements LiveAvailabilitySource {
   DataGovSgLiveAvailabilitySource([Dio? dio])
     : _dio =
@@ -57,65 +55,22 @@ class DataGovSgLiveAvailabilitySource implements LiveAvailabilitySource {
               },
             ),
           ) {
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          options.extra['startedAt'] = DateTime.now();
-          handler.next(options);
-        },
-        onResponse: (response, handler) {
-          _logRequest(response.requestOptions, '${response.statusCode}');
-          handler.next(response);
-        },
-        onError: (error, handler) {
-          _logRequest(
-            error.requestOptions,
-            error.response?.statusCode?.toString() ?? error.type.name,
-          );
-          handler.next(error);
-        },
-      ),
+    logRequests(
+      _dio,
+      label: 'carpark-api',
+      describe: (options) => '${options.queryParameters['date_time'] ?? 'live'}',
     );
-  }
-
-  static void _logRequest(RequestOptions options, String outcome) {
-    final startedAt = options.extra['startedAt'];
-    final elapsed = startedAt is DateTime
-        ? ' in ${DateTime.now().difference(startedAt).inMilliseconds} ms'
-        : '';
-    final which = options.queryParameters['date_time'] ?? 'live';
-    debugPrint('carpark-api GET $which → $outcome$elapsed');
   }
 
   final Dio _dio;
 
   @override
-  Future<LiveSnapshot> fetch({DateTime? at}) async {
-    final Response<Object?> response;
-    try {
-      response = await _dio.get<Object?>(
-        AppConfig.liveAvailabilityUrl,
-        queryParameters: {if (at != null) 'date_time': formatSingaporeQueryTime(at)},
-      );
-    } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      throw LiveFetchFailure(
-        status == 429
-            ? LiveFetchFailureKind.rateLimited
-            : LiveFetchFailureKind.network,
-        status == null ? error.type.name : 'HTTP $status',
-      );
-    }
-    final body = response.data;
-    if (body is! Map<String, dynamic>) {
-      throw const LiveFetchFailure(LiveFetchFailureKind.badResponse, 'not a JSON object');
-    }
-    try {
-      return LiveSnapshot.parse(body);
-    } on FormatException catch (error) {
-      throw LiveFetchFailure(LiveFetchFailureKind.badResponse, error.message);
-    }
-  }
+  Future<LiveSnapshot> fetch({DateTime? at}) => getJsonObject(
+    _dio,
+    AppConfig.liveAvailabilityUrl,
+    LiveSnapshot.parse,
+    queryParameters: {if (at != null) 'date_time': formatSingaporeQueryTime(at)},
+  );
 }
 
 /// The `date_time` query format: Singapore local time, `YYYY-MM-DDTHH:mm:ss`.

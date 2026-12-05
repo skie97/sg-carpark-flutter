@@ -12,13 +12,12 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
 import '../domain/live_snapshot.dart';
 import '../domain/trend.dart';
+import 'fetch_throttle.dart';
 import 'live_availability_source.dart';
 
 class LiveFeed {
@@ -66,10 +65,8 @@ class LiveFeed {
 class LiveFeedNotifier extends Notifier<LiveFeed> {
   static const minimumInterval = Duration(minutes: 1);
   static const trendWindow = Duration(minutes: 30);
-  static const _maximumBackoffDoublings = 4; // 1 → 16 min
 
-  DateTime? _nextAllowedAt;
-  int _consecutiveFailures = 0;
+  final _throttle = FetchThrottle(minimumInterval: minimumInterval);
   Future<void>? _inFlight;
 
   @override
@@ -81,9 +78,7 @@ class LiveFeedNotifier extends Notifier<LiveFeed> {
   Future<void> refresh() {
     if (_inFlight case final running?) return running;
     final now = ref.read(clockProvider)();
-    if (_nextAllowedAt case final next? when now.isBefore(next)) {
-      return Future.value();
-    }
+    if (!_throttle.allowsAt(now)) return Future.value();
     return _inFlight = _fetch(now).whenComplete(() => _inFlight = null);
   }
 
@@ -92,13 +87,10 @@ class LiveFeedNotifier extends Notifier<LiveFeed> {
     state = state.copyWith(fetching: true);
     try {
       final current = await source.fetch();
-      _consecutiveFailures = 0;
-      _nextAllowedAt = now.add(minimumInterval);
+      _throttle.succeeded(now);
       state = state.copyWith(current: current, failure: () => null);
     } on LiveFetchFailure catch (failure) {
-      final doublings = math.min(_consecutiveFailures, _maximumBackoffDoublings);
-      _consecutiveFailures++;
-      _nextAllowedAt = now.add(minimumInterval * (1 << doublings));
+      _throttle.failed(now);
       state = state.copyWith(failure: () => failure, fetching: false);
       return;
     }
