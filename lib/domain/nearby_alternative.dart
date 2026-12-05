@@ -4,7 +4,7 @@ library;
 
 import 'package:latlong2/latlong.dart';
 
-import 'carpark_info.dart';
+import 'carpark.dart';
 import 'live_snapshot.dart';
 import 'lots.dart';
 
@@ -15,24 +15,25 @@ class NearbyAlternative {
     required this.distanceMetres,
   });
 
-  final CarparkInfo carpark;
+  final Carpark carpark;
   final LiveAvailability availability;
   final double distanceMetres;
 }
 
 /// The nearest carpark to [target], within [radiusMetres], whose car lots are
-/// at [AvailabilityLevel.plenty] in [snapshot]. Null when there is none.
+/// at [AvailabilityLevel.plenty] by [availabilityOf]. HDB and DataMall
+/// carparks both qualify. Null when there is none.
 NearbyAlternative? nearbyAlternative({
-  required CarparkInfo target,
-  required Iterable<CarparkInfo> candidates,
-  required LiveSnapshot snapshot,
+  required Carpark target,
+  required Iterable<Carpark> candidates,
+  required LiveAvailability? Function(String id) availabilityOf,
   double radiusMetres = 800,
 }) {
   const distance = Distance();
   NearbyAlternative? best;
   for (final candidate in candidates) {
-    if (candidate.number == target.number) continue;
-    final availability = snapshot.availabilityOf(candidate.number);
+    if (candidate.id == target.id) continue;
+    final availability = availabilityOf(candidate.id);
     if (AvailabilityLevel.of(availability?.car) != AvailabilityLevel.plenty) {
       continue;
     }

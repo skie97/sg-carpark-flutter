@@ -8,7 +8,7 @@ library;
 
 import 'package:dio/dio.dart';
 
-import '../domain/carpark_info.dart';
+import '../domain/carpark.dart';
 import '../domain/svy21.dart';
 
 const _datastoreSearchUrl = 'https://data.gov.sg/api/action/datastore_search';

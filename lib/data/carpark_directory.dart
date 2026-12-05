@@ -17,7 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/clock.dart';
-import '../domain/carpark_info.dart';
+import '../domain/carpark.dart';
 import 'carpark_information_source.dart';
 
 const directoryRefreshInterval = Duration(days: 7);

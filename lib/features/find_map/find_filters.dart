@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/carpark_info.dart';
+import '../../domain/carpark.dart';
 import '../../domain/live_snapshot.dart';
 import '../../domain/lots.dart';
 
@@ -26,10 +26,16 @@ class FindFilters {
 
   /// Whether a carpark shows on the map and in the nearest list.
   /// With no live reading a carpark still shows (greyed) unless
-  /// [availableOnly] is on or a non-car lot type is selected.
-  bool matches(CarparkInfo info, LiveAvailability? live) {
-    if (freeParking && !info.offersFreeParking) return false;
-    if (nightParking && !info.offersNightParking) return false;
+  /// [availableOnly] is on or a non-car lot type is selected. DataMall says
+  /// nothing about free or night parking, so its carparks hide when either
+  /// of those filters is on.
+  bool matches(Carpark carpark, LiveAvailability? live) {
+    final (offersFree, offersNight) = switch (carpark) {
+      CarparkInfo() => (carpark.offersFreeParking, carpark.offersNightParking),
+      DataMallCarpark() => (false, false),
+    };
+    if (freeParking && !offersFree) return false;
+    if (nightParking && !offersNight) return false;
     final count = countFor(live);
     if (lotType != LotType.car && count == null) return false;
     if (availableOnly) {

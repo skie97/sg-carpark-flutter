@@ -18,15 +18,17 @@ class Trend {
   final TrendTag tag;
 
   /// The trend from [before] to [now], or null when there is no earlier
-  /// reading to compare against.
+  /// reading to compare against, or no total to judge the change by (LTA
+  /// DataMall gives free lots only).
   static Trend? between({required LotCount? before, required LotCount now}) {
-    if (before == null) return null;
+    final total = now.total;
+    if (before == null || total == null) return null;
     final change = now.available - before.available;
-    final threshold = now.total * significantShare;
+    final threshold = total * significantShare;
     final TrendTag tag;
-    if (now.total > 0 && change <= -threshold) {
+    if (total > 0 && change <= -threshold) {
       tag = TrendTag.fillingFast;
-    } else if (now.total > 0 && change >= threshold) {
+    } else if (total > 0 && change >= threshold) {
       tag = TrendTag.emptying;
     } else {
       tag = TrendTag.steady;

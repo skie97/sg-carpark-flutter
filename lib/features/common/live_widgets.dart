@@ -9,10 +9,27 @@ import '../../core/palette.dart';
 import '../../core/theme.dart';
 import '../../data/live_availability_source.dart';
 import '../../data/live_feed.dart';
+import '../../domain/carpark.dart';
 import '../../domain/lots.dart';
 import '../../domain/trend.dart';
 
-/// A carpark number in a blue rounded square, like HDB signage.
+/// The badge text for [carpark]: the HDB carpark number, or for DataMall
+/// carparks, whose ids mean nothing to people, what kind of carpark it is.
+String badgeLabelOf(Carpark carpark) => switch (carpark) {
+  CarparkInfo(:final number) => number,
+  DataMallCarpark(agency: DataMallAgency.lta) => 'Mall',
+  DataMallCarpark(agency: DataMallAgency.ura) => 'URA',
+};
+
+/// How a carpark is named in short: the HDB carpark number, or the DataMall
+/// carpark's name.
+String shortNameOf(Carpark carpark) => switch (carpark) {
+  CarparkInfo(:final number) => number,
+  DataMallCarpark(:final name) => name,
+};
+
+/// A carpark number (or [badgeLabelOf]) in a blue rounded square, like HDB
+/// signage.
 class CarparkCodeBadge extends StatelessWidget {
   const CarparkCodeBadge(this.number, {super.key, this.large = false});
 
@@ -103,6 +120,9 @@ class TrendLine extends StatelessWidget {
 
 /// A slim banner when the latest refresh failed: says what is shown instead.
 /// Shows nothing while the feed is healthy.
+// DEBT: reports data.gov.sg failures only. When the DataMall proxy fails,
+// mall and URA carparks keep the last answer and dim once it is 30 min old,
+// with no message saying why.
 class LiveFeedStatusBanner extends ConsumerWidget {
   const LiveFeedStatusBanner({super.key});
 

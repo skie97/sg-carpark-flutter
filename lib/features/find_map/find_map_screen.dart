@@ -9,12 +9,10 @@ import '../../core/clock.dart';
 import '../../core/palette.dart';
 import '../../core/router.dart';
 import '../../core/theme.dart';
-import '../../data/carpark_directory.dart';
-import '../../data/live_feed.dart';
+import '../../data/carpark_lookup.dart';
 import '../../data/reference_snapshots.dart';
 import '../../data/user_location.dart';
-import '../../domain/carpark_info.dart';
-import '../../domain/live_snapshot.dart';
+import '../../domain/carpark.dart';
 import '../../domain/lots.dart';
 import '../common/carpark_row.dart';
 import '../common/live_widgets.dart';
@@ -47,7 +45,7 @@ const _nearestCount = 20;
 class FindMapScreen extends ConsumerStatefulWidget {
   const FindMapScreen({super.key, this.focus});
 
-  /// Carpark number to centre on; an unknown number is ignored.
+  /// [Carpark.id] to centre on; an unknown id is ignored.
   final String? focus;
 
   @override
@@ -91,14 +89,14 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     if (_mapReady && point != null) _map.move(point, _locatedZoom);
   }
 
-  CarparkInfo? _focusedIn(Map<String, CarparkInfo>? directory) => switch (widget.focus) {
-    final number? => directory?[number],
+  Carpark? _focusedIn(Map<String, Carpark>? carparks) => switch (widget.focus) {
+    final id? => carparks?[id],
     null => null,
   };
 
-  void _centreOn(CarparkInfo carpark) {
-    if (!_mapReady || _centredOn == carpark.number) return;
-    _centredOn = carpark.number;
+  void _centreOn(Carpark carpark) {
+    if (!_mapReady || _centredOn == carpark.id) return;
+    _centredOn = carpark.id;
     _map.move(carpark.location, _focusedZoom);
   }
 
@@ -112,7 +110,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   /// arrives after the first build but before the map is ready.
   void _onMapReady() {
     _mapReady = true;
-    if (_focusedIn(ref.read(carparkDirectoryProvider).value) case final focused?) {
+    if (_focusedIn(ref.read(carparksProvider).value) case final focused?) {
       _centreOn(focused);
       return;
     }
@@ -122,10 +120,10 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final directory = ref.watch(carparkDirectoryProvider).value;
+    final directory = ref.watch(carparksProvider).value;
     final focused = _focusedIn(directory);
-    if (focused != null && _mapReady && _centredOn != focused.number) {
-      // The directory arrived after the map was ready.
+    if (focused != null && _mapReady && _centredOn != focused.id) {
+      // The carpark list arrived after the map was ready.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _centreOn(focused);
       });
@@ -135,7 +133,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
       final point = next.value?.pointIfKnown;
       final previousPoint = previous?.value?.pointIfKnown;
       // Moving must not pull the map away from a chosen carpark.
-      if (_focusedIn(ref.read(carparkDirectoryProvider).value) != null) return;
+      if (_focusedIn(ref.read(carparksProvider).value) != null) return;
       if (!_following || !_mapReady || point == null || point == previousPoint) return;
       // The first fix zooms in to the user; later ones keep the user's zoom.
       _map.move(point, previousPoint == null ? _locatedZoom : _map.camera.zoom);
@@ -144,15 +142,15 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
     final location = ref.watch(userLocationProvider).value;
     final userPoint = location?.pointIfKnown;
     final filters = ref.watch(findFiltersProvider);
-    final snapshot = ref.watch(liveFeedProvider.select((f) => f.current));
+    final lots = ref.watch(liveLotsProvider);
     final now = ref.watch(clockProvider)();
     final frozen = ref.watch(frozenCarparksProvider);
-    final carparks = directory?.values ?? const <CarparkInfo>[];
+    final carparks = directory?.values ?? const <Carpark>[];
     // The focused carpark gets its own layer, whatever the filters say.
     final visible = [
       for (final carpark in carparks)
-        if (carpark.number != focused?.number &&
-            filters.matches(carpark, snapshot?.availabilityOf(carpark.number)))
+        if (carpark.id != focused?.id &&
+            filters.matches(carpark, lots.availabilityOf(carpark.id)))
           carpark,
     ];
     final sheetTitle = switch (location) {
@@ -196,7 +194,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
                 options: MarkerClusterLayerOptions(
                   markers: [
                     for (final carpark in visible)
-                      _pinFor(carpark, snapshot, filters, now, frozen: frozen),
+                      _pinFor(carpark, lots, filters, now, frozen: frozen),
                   ],
                   size: const Size(44, 44),
                   maxClusterRadius: 60,
@@ -218,7 +216,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
               if (focused != null)
                 MarkerLayer(
                   markers: [
-                    _pinFor(focused, snapshot, filters, now, frozen: frozen, selected: true),
+                    _pinFor(focused, lots, filters, now, frozen: frozen, selected: true),
                   ],
                 ),
             ],
@@ -249,7 +247,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
             carparks: visible,
             from: focused?.location ?? userPoint ?? singaporeCentre,
             measureDistance: focused != null || userPoint != null,
-            title: focused != null ? 'Near ${focused.number}' : sheetTitle,
+            title: focused != null ? 'Near ${shortNameOf(focused)}' : sheetTitle,
             onClearFocus: focused != null ? () => context.go(Routes.find) : null,
           ),
         ],
@@ -258,27 +256,30 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
   }
 
   Marker _pinFor(
-    CarparkInfo carpark,
-    LiveSnapshot? snapshot,
+    Carpark carpark,
+    LiveLots lots,
     FindFilters filters,
     DateTime now, {
     required Set<String> frozen,
     bool selected = false,
   }) {
-    final live = snapshot?.availabilityOf(carpark.number);
+    final live = lots.availabilityOf(carpark.id);
     return Marker(
-      key: ValueKey(carpark.number),
+      key: ValueKey(carpark.id),
       point: carpark.location,
       width: selected ? 60 : 48,
       height: selected ? 52 : 44,
       child: _Pin(
-        number: carpark.number,
+        name: switch (carpark) {
+          CarparkInfo(:final number) => 'Carpark $number',
+          DataMallCarpark(:final name) => name,
+        },
         selected: selected,
         count: filters.countFor(live),
         lotType: filters.lotType,
         stale: live?.isStaleAt(now) ?? false,
-        frozen: frozen.contains(carpark.number),
-        onTap: () => context.push(Routes.carpark(carpark.number)),
+        frozen: frozen.contains(carpark.id),
+        onTap: () => context.push(Routes.carpark(carpark.id)),
       ),
     );
   }
@@ -287,7 +288,7 @@ class _FindMapState extends ConsumerState<FindMapScreen> {
 /// A carpark pin: free lots on a colour showing how easy parking is.
 class _Pin extends StatelessWidget {
   const _Pin({
-    required this.number,
+    required this.name,
     required this.count,
     required this.lotType,
     required this.stale,
@@ -296,7 +297,8 @@ class _Pin extends StatelessWidget {
     this.selected = false,
   });
 
-  final String number;
+  /// What the pin is read out as: `Carpark BE12`, or a DataMall name.
+  final String name;
 
   /// The carpark the map was opened for: ringed and slightly larger.
   final bool selected;
@@ -320,7 +322,7 @@ class _Pin extends StatelessWidget {
     final lots = lotType == LotType.motorcycle ? 'motorcycle lots' : 'car lots';
     return Semantics(
       button: true,
-      label: 'Carpark $number, ${selected ? 'selected, ' : ''}'
+      label: '$name, ${selected ? 'selected, ' : ''}'
           '${level == AvailabilityLevel.unknown ? 'no live data' : '$label free $lots'}'
           '${frozen ? ', may not be live' : ''}',
       excludeSemantics: true,
@@ -455,7 +457,7 @@ class _SearchBar extends StatelessWidget {
                     Icon(Icons.search, color: CarparkPalette.of(context).muted),
                     const SizedBox(width: 12),
                     Text(
-                      'Carpark no. or street',
+                      'Carpark no., street or mall',
                       style: TextStyle(color: CarparkPalette.of(context).muted),
                     ),
                   ],
@@ -537,7 +539,7 @@ class _NearestSheet extends StatelessWidget {
     required this.onClearFocus,
   });
 
-  final List<CarparkInfo> carparks;
+  final List<Carpark> carparks;
 
   /// Carparks are sorted by distance from here.
   final LatLng from;
@@ -628,7 +630,7 @@ class _NearestSheet extends StatelessWidget {
               CarparkRow(
                 carpark: carpark,
                 from: measureDistance ? from : null,
-                onTap: () => context.push(Routes.carpark(carpark.number)),
+                onTap: () => context.push(Routes.carpark(carpark.id)),
               ),
           ],
         ),

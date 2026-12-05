@@ -6,11 +6,13 @@ import 'package:hdb_carpark/app.dart';
 import 'package:hdb_carpark/core/clock.dart';
 import 'package:hdb_carpark/core/router.dart';
 import 'package:hdb_carpark/data/carpark_directory.dart';
+import 'package:hdb_carpark/data/data_mall_availability_source.dart';
 import 'package:hdb_carpark/data/live_availability_source.dart';
 import 'package:hdb_carpark/data/recent_snapshots.dart';
 import 'package:hdb_carpark/data/low_lot_alerts_background.dart';
 import 'package:hdb_carpark/data/user_location.dart';
-import 'package:hdb_carpark/domain/carpark_info.dart';
+import 'package:hdb_carpark/domain/carpark.dart';
+import 'package:hdb_carpark/domain/data_mall_snapshot.dart';
 import 'package:hdb_carpark/domain/live_snapshot.dart';
 import 'package:hdb_carpark/domain/lots.dart';
 import 'package:latlong2/latlong.dart';
@@ -71,6 +73,42 @@ LiveSnapshot defaultHalfHourAgo() => snapshotOf([
   liveCar('HE12', 3, 50),
 ]);
 
+/// Suntec City, a DataMall (LTA) carpark.
+final suntec = dataMallCarpark('1');
+
+/// A DataMall snapshot taken at [at] (default [testNow]): Suntec with
+/// [freeLots] car lots.
+DataMallSnapshot dataMallSnapshot({int freeLots = 120, DateTime? at}) {
+  final takenAt = at ?? testNow;
+  return DataMallSnapshot(
+    fetchedAt: takenAt,
+    carparks: {suntec.id: suntec},
+    live: LiveSnapshot(
+      takenAt: takenAt,
+      availability: {
+        suntec.id: LiveAvailability(
+          carparkNumber: suntec.id,
+          lots: {LotType.car: LotCount.freeOnly(freeLots)},
+          updatedAt: takenAt,
+        ),
+      },
+    ),
+  );
+}
+
+class FakeDataMallSource implements DataMallAvailabilitySource {
+  FakeDataMallSource(this.snapshot);
+
+  DataMallSnapshot snapshot;
+  int calls = 0;
+
+  @override
+  Future<DataMallSnapshot> fetch() async {
+    calls++;
+    return snapshot;
+  }
+}
+
 class FakeLiveSource implements LiveAvailabilitySource {
   FakeLiveSource(this.current, this.halfHourAgo);
 
@@ -113,17 +151,22 @@ class FakeAlertScheduler implements LowLotAlertScheduler {
 }
 
 class AppUnderTest {
-  AppUnderTest(this.container, this.source, this.scheduler);
+  AppUnderTest(this.container, this.source, this.scheduler, this.dataMallSource);
 
   final ProviderContainer container;
   final FakeLiveSource source;
   final FakeAlertScheduler scheduler;
+
+  /// Null when the test runs without a proxy.
+  final FakeDataMallSource? dataMallSource;
 }
 
 /// Pumps the real app at [location] with every I/O boundary faked.
 /// [storedPreferences] seeds shared preferences as if from an earlier run.
 /// [userLocation] defaults to permission denied, so distances are hidden.
 /// [userLocationUpdates], when given, replaces it with a live stream.
+/// [dataMall], when given, is what the proxy answers; without it no proxy is
+/// configured, as when `MALL_AVAILABILITY_URL` is unset.
 Future<AppUnderTest> pumpCarparkApp(
   WidgetTester tester, {
   required String location,
@@ -134,6 +177,7 @@ Future<AppUnderTest> pumpCarparkApp(
   FutureOr<UserLocation> Function()? userLocation,
   Stream<UserLocation>? userLocationUpdates,
   DateTime Function()? clock,
+  DataMallSnapshot? dataMall,
 }) async {
   SharedPreferencesAsyncPlatform.instance =
       InMemorySharedPreferencesAsync.withData(storedPreferences);
@@ -142,10 +186,12 @@ Future<AppUnderTest> pumpCarparkApp(
     halfHourAgo ?? defaultHalfHourAgo(),
   );
   final scheduler = FakeAlertScheduler();
+  final dataMallSource = dataMall == null ? null : FakeDataMallSource(dataMall);
   final container = ProviderContainer(
     overrides: [
       clockProvider.overrideWithValue(clock ?? () => testNow),
       liveAvailabilitySourceProvider.overrideWithValue(source),
+      dataMallAvailabilitySourceProvider.overrideWithValue(dataMallSource),
       carparkDirectoryProvider.overrideWith(
         () => FixedCarparkDirectory(directory ?? [be12, be14, he12]),
       ),
@@ -170,5 +216,5 @@ Future<AppUnderTest> pumpCarparkApp(
     UncontrolledProviderScope(container: container, child: const CarparkApp()),
   );
   await tester.pumpAndSettle();
-  return AppUnderTest(container, source, scheduler);
+  return AppUnderTest(container, source, scheduler, dataMallSource);
 }

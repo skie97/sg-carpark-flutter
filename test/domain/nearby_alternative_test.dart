@@ -34,10 +34,10 @@ void main() {
     final alternative = nearbyAlternative(
       target: target,
       candidates: [target, nearFull, nearPlenty, farPlenty],
-      snapshot: snapshot,
+      availabilityOf: snapshot.availabilityOf,
     );
 
-    expect(alternative!.carpark.number, 'N2');
+    expect(alternative!.carpark.id, 'N2');
     expect(alternative.distanceMetres, closeTo(222, 2));
   });
 
@@ -45,9 +45,26 @@ void main() {
     final alternative = nearbyAlternative(
       target: target,
       candidates: [target, nearFull, farPlenty],
-      snapshot: snapshot,
+      availabilityOf: snapshot.availabilityOf,
     );
 
     expect(alternative, isNull);
+  });
+
+  test('should_suggest_a_datamall_carpark_with_thirty_or_more_free_lots', () {
+    final mall = dataMallCarpark('1', location: const LatLng(1.3505, 103.9));
+    final mallLive = LiveAvailability(
+      carparkNumber: mall.id,
+      lots: {LotType.car: const LotCount.freeOnly(30)},
+      updatedAt: DateTime.utc(2026, 12, 2, 12),
+    );
+
+    final alternative = nearbyAlternative(
+      target: target,
+      candidates: [target, nearPlenty, mall],
+      availabilityOf: (id) => id == mall.id ? mallLive : snapshot.availabilityOf(id),
+    );
+
+    expect(alternative!.carpark, mall);
   });
 }

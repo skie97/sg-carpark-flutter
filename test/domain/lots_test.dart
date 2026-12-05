@@ -43,4 +43,24 @@ void main() {
     expect(LotType.fromCode('H'), LotType.heavyVehicle);
     expect(LotType.fromCode('S'), isNull);
   });
+
+  group('without a total (DataMall gives free lots only)', () {
+    test('should_be_plenty_at_thirty_or_more_free_lots', () {
+      expect(AvailabilityLevel.of(const LotCount.freeOnly(30)), AvailabilityLevel.plenty);
+    });
+
+    test('should_be_low_from_one_to_twenty_nine_free_lots', () {
+      expect(AvailabilityLevel.of(const LotCount.freeOnly(29)), AvailabilityLevel.low);
+      expect(AvailabilityLevel.of(const LotCount.freeOnly(1)), AvailabilityLevel.low);
+    });
+
+    test('should_be_full_at_zero_free_lots', () {
+      expect(AvailabilityLevel.of(const LotCount.freeOnly(0)), AvailabilityLevel.full);
+    });
+
+    test('should_have_no_free_ratio', () {
+      expect(const LotCount.freeOnly(12).total, isNull);
+      expect(const LotCount.freeOnly(12).freeRatio, isNull);
+    });
+  });
 }

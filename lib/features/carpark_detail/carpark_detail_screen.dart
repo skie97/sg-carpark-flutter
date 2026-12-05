@@ -8,12 +8,13 @@ import '../../core/clock.dart';
 import '../../core/formatting.dart';
 import '../../core/palette.dart';
 import '../../core/router.dart';
-import '../../data/carpark_directory.dart';
+import '../../data/carpark_lookup.dart';
+import '../../data/data_mall_feed.dart';
 import '../../data/live_feed.dart';
 import '../../data/recent_snapshots.dart';
 import '../../data/reference_snapshots.dart';
 import '../../data/saved_carparks_store.dart';
-import '../../domain/carpark_info.dart';
+import '../../domain/carpark.dart';
 import '../../domain/live_snapshot.dart';
 import '../../domain/lot_history.dart';
 import '../../domain/lots.dart';
@@ -21,24 +22,41 @@ import '../../domain/nearby_alternative.dart';
 import '../../domain/trend.dart';
 import '../common/live_widgets.dart';
 
-/// Live state and static information for one carpark.
+/// Live state and static information for one carpark, HDB or DataMall.
 class CarparkDetailScreen extends ConsumerWidget {
   const CarparkDetailScreen({super.key, required this.number});
 
+  /// The [Carpark.id]: an HDB carpark number, or a DataMall id like `LTA-1`.
   final String number;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final directory = ref.watch(carparkDirectoryProvider);
+    final directory = ref.watch(carparksProvider);
+    final mayStillLoad = ref.watch(
+      dataMallFeedProvider.select((feed) => feed.mayStillLoad(number)),
+    );
     return switch (directory) {
       AsyncData(value: final carparks) => switch (carparks[number]) {
         final info? => _Detail(info: info, directory: carparks),
+        // Opened (e.g. from Saved) before the proxy's first answer.
+        null when mayStillLoad => const _Loading(),
+        // DataMall ids mean nothing to people, so they aren't shown.
+        null when DataMallCarpark.isDataMallId(number) =>
+          const _Message('Carpark not found'),
         null => _Message('Carpark $number not found'),
       },
       AsyncError() => const _Message('Couldn’t load the carpark list'),
-      _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      _ => const _Loading(),
     };
   }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
 class _Message extends StatelessWidget {
@@ -56,15 +74,16 @@ class _Message extends StatelessWidget {
 class _Detail extends ConsumerStatefulWidget {
   const _Detail({required this.info, required this.directory});
 
-  final CarparkInfo info;
-  final Map<String, CarparkInfo> directory;
+  final Carpark info;
+  final Map<String, Carpark> directory;
 
   @override
   ConsumerState<_Detail> createState() => _DetailState();
 }
 
-/// Loads the past snapshots for the 5-minute bars while this screen is open:
-/// on opening, and again each time the live feed moves on.
+/// For an HDB carpark, loads the past snapshots for the 15-minute bars while
+/// this screen is open: on opening, and again each time the live feed moves
+/// on. DataMall keeps no past data, so its carparks have no trend or bars.
 class _DetailState extends ConsumerState<_Detail> {
   @override
   void initState() {
@@ -75,9 +94,10 @@ class _DetailState extends ConsumerState<_Detail> {
     });
   }
 
-  void _loadRecentSnapshots() => ref
-      .read(recentSnapshotsProvider.notifier)
-      .load(ref.read(clockProvider)());
+  void _loadRecentSnapshots() {
+    if (widget.info is! CarparkInfo) return;
+    ref.read(recentSnapshotsProvider.notifier).load(ref.read(clockProvider)());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,26 +106,29 @@ class _DetailState extends ConsumerState<_Detail> {
       (_, _) => _loadRecentSnapshots(),
     );
     final info = widget.info;
-    final feed = ref.watch(liveFeedProvider);
+    final lots = ref.watch(liveLotsProvider);
     final now = ref.watch(clockProvider)();
-    final live = feed.current?.availabilityOf(info.number);
-    final trend = feed.carTrendOf(info.number);
-    final bars = carLotHistory(
-      info.number,
-      slots: historySlots(now),
-      snapshotsBySlot: ref.watch(recentSnapshotsProvider),
-      current: feed.current,
-    );
+    final live = lots.availabilityOf(info.id);
+    final trend = lots.carTrendOf(info.id);
+    final bars = switch (info) {
+      CarparkInfo() => carLotHistory(
+        info.number,
+        slots: historySlots(now),
+        snapshotsBySlot: ref.watch(recentSnapshotsProvider),
+        current: lots.hdb.current,
+      ),
+      DataMallCarpark() => const <LotHistoryBar>[],
+    };
     final level = AvailabilityLevel.of(live?.car);
     final needsAlternative =
         trend?.tag == TrendTag.fillingFast ||
         level == AvailabilityLevel.low ||
         level == AvailabilityLevel.full;
-    final alternative = needsAlternative && feed.current != null
+    final alternative = needsAlternative
         ? nearbyAlternative(
             target: info,
             candidates: widget.directory.values,
-            snapshot: feed.current!,
+            availabilityOf: lots.availabilityOf,
           )
         : null;
 
@@ -113,11 +136,11 @@ class _DetailState extends ConsumerState<_Detail> {
       appBar: AppBar(
         title: Row(
           children: [
-            CarparkCodeBadge(info.number),
+            CarparkCodeBadge(badgeLabelOf(info)),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                info.address,
+                info.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -131,7 +154,7 @@ class _DetailState extends ConsumerState<_Detail> {
             icon: const Icon(Icons.map_outlined),
             // go, not push: switches to the Find tab instead of stacking a
             // second map above this screen.
-            onPressed: () => context.go(Routes.findCarpark(info.number)),
+            onPressed: () => context.go(Routes.findCarpark(info.id)),
           ),
           const _RefreshButton(),
         ],
@@ -147,10 +170,13 @@ class _DetailState extends ConsumerState<_Detail> {
                   info: info,
                   live: live,
                   now: now,
-                  frozen: ref.watch(frozenCarparksProvider).contains(info.number),
+                  frozen: ref.watch(frozenCarparksProvider).contains(info.id),
                 ),
-                const SizedBox(height: 12),
-                _TrendCard(trend: trend, hasLive: live != null, bars: bars),
+                // DataMall keeps no past data, so its carparks have no trend.
+                if (info is CarparkInfo) ...[
+                  const SizedBox(height: 12),
+                  _TrendCard(trend: trend, hasLive: live != null, bars: bars),
+                ],
                 if (alternative != null) ...[
                   const SizedBox(height: 12),
                   _AlternativeCard(alternative: alternative),
@@ -176,7 +202,7 @@ class _LiveCard extends StatelessWidget {
     required this.frozen,
   });
 
-  final CarparkInfo info;
+  final Carpark info;
   final LiveAvailability? live;
   final DateTime now;
 
@@ -196,7 +222,7 @@ class _LiveCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(info.address, style: text.bodyMedium),
+            Text(_placeOf(info), style: text.bodyMedium),
             const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -206,7 +232,13 @@ class _LiveCard extends StatelessWidget {
                 if (car != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('of ${car.total} car lots free', style: text.titleMedium),
+                    child: Text(
+                      switch (car.total) {
+                        final total? => 'of $total car lots free',
+                        null => 'car lots free',
+                      },
+                      style: text.titleMedium,
+                    ),
                   ),
               ],
             ),
@@ -218,14 +250,17 @@ class _LiveCard extends StatelessWidget {
                   style: text.bodyMedium?.copyWith(color: palette.muted),
                 ),
               ),
-            if (car != null) ...[
+            if (car?.freeRatio case final freeRatio?) ...[
               const SizedBox(height: 12),
-              _FillBar(count: car),
+              _FillBar(freeRatio: freeRatio, level: AvailabilityLevel.of(car)),
             ],
             if (motorcycle != null) ...[
               const SizedBox(height: 12),
               Text(
-                'Motorcycle: ${motorcycle.available} of ${motorcycle.total} free',
+                switch (motorcycle.total) {
+                  final total? => 'Motorcycle: ${motorcycle.available} of $total free',
+                  null => 'Motorcycle: ${motorcycle.available} free',
+                },
                 style: text.bodyMedium,
               ),
             ],
@@ -273,17 +308,18 @@ class _LiveCard extends StatelessWidget {
   }
 }
 
-/// How full the carpark is: the filled share is taken lots.
+/// How full the carpark is: the filled share is taken lots. Only for counts
+/// with a total (HDB).
 class _FillBar extends StatelessWidget {
-  const _FillBar({required this.count});
+  const _FillBar({required this.freeRatio, required this.level});
 
-  final LotCount count;
+  final double freeRatio;
+  final AvailabilityLevel level;
 
   @override
   Widget build(BuildContext context) {
     final palette = CarparkPalette.of(context);
-    final level = AvailabilityLevel.of(count);
-    final taken = 1 - count.freeRatio;
+    final taken = 1 - freeRatio;
     return Semantics(
       label: '${(taken * 100).round()}% full',
       child: ClipRRect(
@@ -473,7 +509,8 @@ class _LotHistoryBars extends StatelessWidget {
     final colour = palette.forLevel(AvailabilityLevel.of(car));
     return Container(
       // At least 2 px, so a full carpark still shows a mark on the baseline.
-      height: (car.freeRatio * _plotHeight).clamp(2, _plotHeight),
+      // Bars are HDB-only, and HDB counts always have a total.
+      height: ((car.freeRatio ?? 0) * _plotHeight).clamp(2, _plotHeight),
       decoration: BoxDecoration(
         color: bar.isCurrent ? colour : colour.withValues(alpha: 0.55),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
@@ -495,7 +532,7 @@ class _AlternativeCard extends StatelessWidget {
       color: CarparkPalette.of(context).plentyTint,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => context.push(Routes.carpark(alternative.carpark.number)),
+        onTap: () => context.push(Routes.carpark(alternative.carpark.id)),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -505,14 +542,14 @@ class _AlternativeCard extends StatelessWidget {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  CarparkCodeBadge(alternative.carpark.number),
+                  CarparkCodeBadge(badgeLabelOf(alternative.carpark)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          alternative.carpark.address,
+                          alternative.carpark.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -538,19 +575,19 @@ class _AlternativeCard extends StatelessWidget {
 class _ActionsRow extends ConsumerWidget {
   const _ActionsRow({required this.info});
 
-  final CarparkInfo info;
+  final Carpark info;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saved =
-        ref.watch(savedCarparksProvider).value?.any((s) => s.number == info.number) ??
+        ref.watch(savedCarparksProvider).value?.any((s) => s.number == info.id) ??
         false;
     return Row(
       children: [
         Expanded(
           child: FilledButton.tonalIcon(
             onPressed: () =>
-                ref.read(savedCarparksProvider.notifier).toggleSaved(info.number),
+                ref.read(savedCarparksProvider.notifier).toggleSaved(info.id),
             icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
             label: Text(saved ? 'Saved' : 'Save'),
           ),
@@ -614,22 +651,18 @@ class _RefreshButton extends ConsumerWidget {
 class _InfoCard extends StatelessWidget {
   const _InfoCard({required this.info});
 
-  final CarparkInfo info;
+  final Carpark info;
 
   @override
   Widget build(BuildContext context) {
-    final rows = [
-      ('Free parking', info.freeParking),
-      ('Night parking', info.nightParking),
-      (
-        'Gantry height',
-        info.gantryHeightMetres == null ? 'None stated' : '${info.gantryHeightMetres} m',
-      ),
-      ('Type', _sentenceCase(info.carparkType)),
-      ('Parking system', _sentenceCase(info.parkingSystem)),
-      ('Short-term parking', info.shortTermParking),
-      if (info.decks case final decks? when decks > 0) ('Decks', '$decks'),
-    ];
+    final rows = switch (info) {
+      final CarparkInfo info => _hdbRows(info),
+      DataMallCarpark(:final agency, :final area) => [
+        ('Type', _dataMallKind(agency)),
+        if (area.isNotEmpty) ('Area', area),
+        ('Source', 'LTA DataMall: free lots only, no totals or past data'),
+      ],
+    };
     final text = Theme.of(context).textTheme;
     final muted = CarparkPalette.of(context).muted;
     return Card(
@@ -660,6 +693,32 @@ class _InfoCard extends StatelessWidget {
     );
   }
 }
+
+List<(String, String)> _hdbRows(CarparkInfo info) => [
+  ('Free parking', info.freeParking),
+  ('Night parking', info.nightParking),
+  (
+    'Gantry height',
+    info.gantryHeightMetres == null ? 'None stated' : '${info.gantryHeightMetres} m',
+  ),
+  ('Type', _sentenceCase(info.carparkType)),
+  ('Parking system', _sentenceCase(info.parkingSystem)),
+  ('Short-term parking', info.shortTermParking),
+  if (info.decks case final decks? when decks > 0) ('Decks', '$decks'),
+];
+
+String _dataMallKind(DataMallAgency agency) => switch (agency) {
+  DataMallAgency.lta => 'Mall or development',
+  DataMallAgency.ura => 'URA carpark',
+};
+
+/// The line under the title: the HDB address, or a DataMall carpark's kind
+/// and area (`Mall or development · Marina`).
+String _placeOf(Carpark carpark) => switch (carpark) {
+  CarparkInfo(:final address) => address,
+  DataMallCarpark(:final agency, :final area) =>
+    [_dataMallKind(agency), if (area.isNotEmpty) area].join(' · '),
+};
 
 /// `MULTI-STOREY CAR PARK` → `Multi-storey car park`.
 String _sentenceCase(String text) => text.isEmpty

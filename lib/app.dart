@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/clock.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
+import 'data/data_mall_feed.dart';
 import 'data/live_feed.dart';
 import 'data/low_lot_alerts_background.dart';
 import 'data/reference_snapshots.dart';
@@ -38,9 +39,10 @@ class CarparkApp extends ConsumerWidget {
   }
 }
 
-/// Keeps the shared live feed fresh while the app is in the foreground, and
-/// refreshes right away when it returns. The feed enforces the
-/// one-call-a-minute limit; this only offers it chances.
+/// Keeps the shared live feeds (data.gov.sg and the DataMall proxy) fresh
+/// while the app is in the foreground, and refreshes right away when it
+/// returns. Each feed enforces its own one-call-a-minute limit; this only
+/// offers them chances.
 class LiveFeedPolling extends ConsumerStatefulWidget {
   const LiveFeedPolling({super.key, required this.child});
 
@@ -78,6 +80,7 @@ class _LiveFeedPollingState extends ConsumerState<LiveFeedPolling> {
 
   void _poll() {
     unawaited(ref.read(liveFeedProvider.notifier).refresh());
+    unawaited(ref.read(dataMallFeedProvider.notifier).refresh());
     // Only once a live snapshot is in, so the two reference calls land a
     // tick after the live pair rather than in the same 10 s rate window.
     // load() is a no-op while the day's pair is fresh.

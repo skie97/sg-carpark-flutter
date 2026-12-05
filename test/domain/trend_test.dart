@@ -42,4 +42,12 @@ void main() {
 
     expect(trend!.tag, TrendTag.steady);
   });
+
+  test('should_have_no_trend_without_a_total', () {
+    // DataMall counts: no total to judge a change against.
+    expect(
+      Trend.between(before: const LotCount.freeOnly(100), now: const LotCount.freeOnly(60)),
+      isNull,
+    );
+  });
 }

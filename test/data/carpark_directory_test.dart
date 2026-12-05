@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hdb_carpark/core/clock.dart';
 import 'package:hdb_carpark/data/carpark_directory.dart';
 import 'package:hdb_carpark/data/carpark_information_source.dart';
-import 'package:hdb_carpark/domain/carpark_info.dart';
+import 'package:hdb_carpark/domain/carpark.dart';
 
 import '../domain/carpark_fixtures.dart';
 

@@ -22,18 +22,30 @@ enum LotType {
   }
 }
 
-/// Free and total lots of one type at one carpark.
+/// Free lots of one type at one carpark, and the total when it is known.
+///
+/// data.gov.sg gives both for HDB carparks. LTA DataMall gives free lots only,
+/// so its counts have a null [total].
 ///
 /// The feed occasionally reports more available than total lots (seen live:
 /// 64 of 46), so [freeRatio] clamps to 0..1 rather than trusting the numbers.
 class LotCount {
   const LotCount({required this.available, required this.total});
 
-  final int available;
-  final int total;
+  /// A count with no known total (DataMall).
+  const LotCount.freeOnly(this.available) : total = null;
 
-  double get freeRatio =>
-      total <= 0 ? 0 : available.clamp(0, total).toDouble() / total;
+  final int available;
+
+  /// Null when the source gives free lots only.
+  final int? total;
+
+  /// The share of lots free; null without a [total].
+  double? get freeRatio => switch (total) {
+    null => null,
+    final total when total <= 0 => 0,
+    final total => available.clamp(0, total).toDouble() / total,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -43,15 +55,16 @@ class LotCount {
   int get hashCode => Object.hash(available, total);
 
   @override
-  String toString() => 'LotCount($available/$total)';
+  String toString() => 'LotCount($available/${total ?? '?'})';
 }
 
 /// How easy it is to find a lot: drives pin and numeral colour.
 enum AvailabilityLevel {
-  /// At least [lowRatio] of lots free.
+  /// At least [lowRatio] of lots free, or with no total, at least
+  /// [plentyWithoutTotal] lots free.
   plenty,
 
-  /// Some lots free, but under [lowRatio].
+  /// Some lots free, but fewer than that.
   low,
 
   /// No lots free.
@@ -63,9 +76,18 @@ enum AvailabilityLevel {
   /// Below this share of free lots a carpark counts as [low]. From the brief.
   static const lowRatio = 0.15;
 
+  /// Without a total, a carpark with fewer free lots than this counts as
+  /// [low]. Decided with the DataMall integration (HANDOFF.md, 2026-12-04).
+  static const plentyWithoutTotal = 30;
+
   static AvailabilityLevel of(LotCount? count) {
-    if (count == null || count.total <= 0) return unknown;
+    if (count == null) return unknown;
+    final total = count.total;
+    if (total != null && total <= 0) return unknown;
     if (count.available <= 0) return full;
-    return count.freeRatio >= lowRatio ? plenty : low;
+    final plenty = total == null
+        ? count.available >= plentyWithoutTotal
+        : count.freeRatio! >= lowRatio;
+    return plenty ? AvailabilityLevel.plenty : low;
   }
 }

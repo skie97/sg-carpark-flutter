@@ -1,6 +1,6 @@
-/// App configuration from build-time `--dart-define`s. Nothing secret is
-/// hardcoded: the data.gov.sg key is optional and supplied at build time, e.g.
-/// `flutter run --dart-define=DATA_GOV_SG_API_KEY=...`.
+/// App configuration from build-time `--dart-define`s, normally passed with
+/// `--dart-define-from-file=app_defines.json` (see README.md). Nothing secret
+/// is hardcoded or compiled in: the DataMall key stays on the proxy.
 abstract final class AppConfig {
   static const liveAvailabilityUrl =
       'https://api.data.gov.sg/v1/transport/carpark-availability';
@@ -16,6 +16,11 @@ abstract final class AppConfig {
   // The docs also say not to ship a key in client code: a production key
   // belongs behind the planned history service, not in the app binary.
   static const apiKeyHeader = 'x-api-key';
+
+  /// The DataMall proxy's Function URL (`proxy/`), which serves LTA mall and
+  /// URA carparks. Empty when not supplied; the app then shows HDB carparks
+  /// only.
+  static const mallAvailabilityUrl = String.fromEnvironment('MALL_AVAILABILITY_URL');
 
   /// Gates the not-yet-built history features (see HistoryRepository).
   static const historyEnabled = bool.fromEnvironment('HISTORY_ENABLED');

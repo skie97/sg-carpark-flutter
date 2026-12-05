@@ -6,12 +6,12 @@ import '../../core/clock.dart';
 import '../../core/formatting.dart';
 import '../../core/palette.dart';
 import '../../core/router.dart';
-import '../../data/carpark_directory.dart';
-import '../../data/live_feed.dart';
+import '../../data/carpark_lookup.dart';
+import '../../data/data_mall_feed.dart';
 import '../../data/reference_snapshots.dart';
 import '../../data/low_lot_alerts_background.dart';
 import '../../data/saved_carparks_store.dart';
-import '../../domain/carpark_info.dart';
+import '../../domain/carpark.dart';
 import '../../domain/saved_carpark.dart';
 import '../common/live_widgets.dart';
 
@@ -22,7 +22,7 @@ class SavedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saved = ref.watch(savedCarparksProvider).value;
-    final directory = ref.watch(carparkDirectoryProvider).value;
+    final directory = ref.watch(carparksProvider).value;
     return Scaffold(
       appBar: AppBar(title: const Text('Saved')),
       body: Column(
@@ -82,19 +82,24 @@ class _SavedCard extends ConsumerWidget {
 
   final SavedCarpark saved;
 
-  /// Null if the carpark has left the dataset since it was saved.
-  final CarparkInfo? info;
+  /// Null if the carpark has left its source since it was saved, or is a
+  /// DataMall carpark and the proxy hasn't answered yet.
+  final Carpark? info;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final feed = ref.watch(liveFeedProvider);
-    final live = feed.current?.availabilityOf(saved.number);
-    final trend = feed.carTrendOf(saved.number);
+    final lots = ref.watch(liveLotsProvider);
+    final live = lots.availabilityOf(saved.number);
+    final trend = lots.carTrendOf(saved.number);
     final stale = live?.isStaleAt(ref.watch(clockProvider)()) ?? false;
     final frozen = ref.watch(frozenCarparksProvider).contains(saved.number);
     final text = Theme.of(context).textTheme;
     final palette = CarparkPalette.of(context);
-    final address = info?.address ?? 'No longer in the carpark list';
+    final mayStillLoad = ref.watch(
+      dataMallFeedProvider.select((feed) => feed.mayStillLoad(saved.number)),
+    );
+    final address =
+        info?.name ?? (mayStillLoad ? 'Loading…' : 'No longer in the carpark list');
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -106,7 +111,10 @@ class _SavedCard extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               child: Row(
                 children: [
-                  CarparkCodeBadge(saved.number),
+                  CarparkCodeBadge(switch (info) {
+                    final info? => badgeLabelOf(info),
+                    null => saved.number,
+                  }),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

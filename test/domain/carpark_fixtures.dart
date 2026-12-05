@@ -1,4 +1,4 @@
-import 'package:hdb_carpark/domain/carpark_info.dart';
+import 'package:hdb_carpark/domain/carpark.dart';
 import 'package:latlong2/latlong.dart';
 
 CarparkInfo carpark(
@@ -17,4 +17,19 @@ CarparkInfo carpark(
   decks: 5,
   gantryHeightMetres: 2.1,
   hasBasement: false,
+);
+
+/// A DataMall carpark; [agency] LTA (a mall or development) unless given.
+DataMallCarpark dataMallCarpark(
+  String dataMallId, {
+  String name = 'Suntec City',
+  String area = 'Marina',
+  DataMallAgency agency = DataMallAgency.lta,
+  LatLng location = const LatLng(1.29375, 103.85718),
+}) => DataMallCarpark(
+  agency: agency,
+  dataMallId: dataMallId,
+  name: name,
+  area: area,
+  location: location,
 );

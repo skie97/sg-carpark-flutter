@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hdb_carpark/domain/carpark.dart';
 import 'package:hdb_carpark/domain/carpark_search.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -13,7 +14,7 @@ void main() {
     carpark('HE12', address: 'BLK 78/81 REDHILL LANE'),
   ];
 
-  List<String> numbers(List results) => [for (final c in results) c.number];
+  List<String> numbers(List results) => [for (final c in results) c.id];
 
   test('should_prefix_match_carpark_number_case_insensitively', () {
     final results = searchCarparks(directory, 'be1', SearchMode.carparkNumber);
@@ -91,5 +92,30 @@ void main() {
 
   test('should_return_nothing_for_blank_query', () {
     expect(searchCarparks(directory, '   ', SearchMode.all), isEmpty);
+  });
+
+  group('DataMall carparks', () {
+    final suntec = dataMallCarpark('1', name: 'Suntec City', area: 'Marina');
+    final angullia = dataMallCarpark(
+      'A0007',
+      name: 'ANGULLIA PARK OFF ST',
+      area: '',
+      agency: DataMallAgency.ura,
+    );
+    final mixed = [...directory, suntec, angullia];
+
+    test('should_match_development_name_in_all_and_street_modes', () {
+      expect(numbers(searchCarparks(mixed, 'suntec', SearchMode.all)), ['LTA-1']);
+      expect(numbers(searchCarparks(mixed, 'angullia', SearchMode.street)), ['URA-A0007']);
+    });
+
+    test('should_match_area', () {
+      expect(numbers(searchCarparks(mixed, 'marina', SearchMode.all)), ['LTA-1']);
+    });
+
+    test('should_not_match_datamall_ids_as_carpark_numbers', () {
+      expect(searchCarparks(mixed, 'A0007', SearchMode.carparkNumber), isEmpty);
+      expect(searchCarparks(mixed, 'LTA', SearchMode.all), isEmpty);
+    });
   });
 }

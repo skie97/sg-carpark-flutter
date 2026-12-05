@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/clock.dart';
 import '../../core/formatting.dart';
 import '../../core/palette.dart';
-import '../../data/live_feed.dart';
+import '../../data/carpark_lookup.dart';
 import '../../data/reference_snapshots.dart';
-import '../../domain/carpark_info.dart';
+import '../../domain/carpark.dart';
 import 'live_widgets.dart';
 
-/// One carpark in a list: code, address, distance, live free lots.
+/// One carpark in a list: badge, name (HDB address), distance, live free lots.
 /// Shared by Search and the Find sheet.
 class CarparkRow extends ConsumerWidget {
   const CarparkRow({
@@ -20,7 +20,7 @@ class CarparkRow extends ConsumerWidget {
     required this.onTap,
   });
 
-  final CarparkInfo carpark;
+  final Carpark carpark;
 
   /// Distance is measured from here; hidden when null.
   final LatLng? from;
@@ -29,7 +29,7 @@ class CarparkRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final live = ref.watch(
-      liveFeedProvider.select((f) => f.current?.availabilityOf(carpark.number)),
+      liveLotsProvider.select((lots) => lots.availabilityOf(carpark.id)),
     );
     final stale = live?.isStaleAt(ref.watch(clockProvider)()) ?? false;
     final text = Theme.of(context).textTheme;
@@ -38,7 +38,7 @@ class CarparkRow extends ConsumerWidget {
     final details = [
       if (from != null) formatDistance(const Distance()(from, carpark.location)),
       if (stale) 'not updated recently',
-      if (ref.watch(frozenCarparksProvider).contains(carpark.number))
+      if (ref.watch(frozenCarparksProvider).contains(carpark.id))
         'may not be live',
     ].join(' · ');
     return InkWell(
@@ -47,13 +47,13 @@ class CarparkRow extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
-            CarparkCodeBadge(carpark.number),
+            CarparkCodeBadge(badgeLabelOf(carpark)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(carpark.address, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  Text(carpark.name, maxLines: 2, overflow: TextOverflow.ellipsis),
                   if (details.isNotEmpty)
                     Text(details, style: text.bodySmall?.copyWith(color: muted)),
                 ],

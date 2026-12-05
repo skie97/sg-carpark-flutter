@@ -1,6 +1,7 @@
 /// Low-lots alerts for saved carparks: a periodic background check
-/// (workmanager) that fetches the live snapshot and posts a local notification
-/// when a saved carpark with an alert on drops below its threshold.
+/// (workmanager) that fetches live lots (data.gov.sg for HDB carparks, the
+/// DataMall proxy for mall and URA ones) and posts a local notification when
+/// a saved carpark with an alert on drops below its threshold.
 ///
 /// Limits, shown in the UI: Android runs the check about every 15 minutes
 /// (the OS minimum, and it may be later under Doze); on iOS the system
@@ -15,8 +16,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../core/config.dart';
+import '../domain/carpark.dart';
+import '../domain/live_snapshot.dart';
 import '../domain/low_lot_alert.dart';
 import '../domain/saved_carpark.dart';
+import 'data_mall_availability_source.dart';
 import 'live_availability_source.dart';
 import 'saved_carparks_store.dart';
 
@@ -89,6 +94,9 @@ void lowLotAlertDispatcher() {
     try {
       await checkLowLotsAndNotify(
         source: DataGovSgLiveAvailabilitySource(),
+        dataMallSource: AppConfig.mallAvailabilityUrl.isEmpty
+            ? null
+            : ProxyDataMallAvailabilitySource(AppConfig.mallAvailabilityUrl),
         preferences: SharedPreferencesAsync(),
       );
       return true;
@@ -99,9 +107,10 @@ void lowLotAlertDispatcher() {
 }
 
 /// One check: fetch, compare with the previous check, notify, remember.
-/// Throws [LiveFetchFailure] when the snapshot can't be fetched.
+/// Throws [LiveFetchFailure] when the data.gov.sg snapshot can't be fetched.
 Future<void> checkLowLotsAndNotify({
   required LiveAvailabilitySource source,
+  required DataMallAvailabilitySource? dataMallSource,
   required SharedPreferencesAsync preferences,
 }) async {
   final saved = SavedCarpark.decodeList(
@@ -110,12 +119,12 @@ Future<void> checkLowLotsAndNotify({
   final watched = saved.where((s) => s.alertEnabled).toList();
   if (watched.isEmpty) return;
 
-  final snapshot = await source.fetch();
-  final current = <String, int>{
-    for (final s in watched)
-      if (snapshot.availabilityOf(s.number)?.car case final car?)
-        s.number: car.available,
-  };
+  final watchedIds = [for (final s in watched) s.number];
+  final current = await freeCarLotsOf(
+    watchedIds,
+    source: source,
+    dataMallSource: dataMallSource,
+  );
   final previous = _decodeFreeLots(await preferences.getString(_lastFreeLotsKey));
 
   final alerts = lowLotAlerts(
@@ -141,8 +150,58 @@ Future<void> checkLowLotsAndNotify({
       );
     }
   }
-  await preferences.setString(_lastFreeLotsKey, jsonEncode(current));
+  await preferences.setString(
+    _lastFreeLotsKey,
+    jsonEncode(
+      freeLotsToRemember(watched: watchedIds, previous: previous, current: current),
+    ),
+  );
 }
+
+/// Free car lots now at each of [ids] that has a reading. Each source is
+/// asked only when a watched carpark comes from it.
+///
+/// Throws [LiveFetchFailure] when data.gov.sg fails. A DataMall failure (or
+/// no proxy configured) only leaves those carparks out, so HDB alerts still
+/// work while the proxy is down.
+@visibleForTesting
+Future<Map<String, int>> freeCarLotsOf(
+  List<String> ids, {
+  required LiveAvailabilitySource source,
+  required DataMallAvailabilitySource? dataMallSource,
+}) async {
+  final dataMallIds = ids.where(DataMallCarpark.isDataMallId).toList();
+  final hdbIds = ids.where((id) => !DataMallCarpark.isDataMallId(id)).toList();
+  final hdb = hdbIds.isEmpty ? null : await source.fetch();
+  LiveSnapshot? dataMallLive;
+  if (dataMallIds.isNotEmpty && dataMallSource != null) {
+    try {
+      dataMallLive = (await dataMallSource.fetch()).live;
+    } on LiveFetchFailure catch (failure) {
+      debugPrint('low-lot check: DataMall proxy failed: $failure');
+    }
+  }
+  return {
+    for (final id in hdbIds)
+      if (hdb?.availabilityOf(id)?.car case final car?) id: car.available,
+    for (final id in dataMallIds)
+      if (dataMallLive?.availabilityOf(id)?.car case final car?) id: car.available,
+  };
+}
+
+/// What to remember for the next check: [current], plus the [previous]
+/// reading of [watched] carparks that had none this time. Forgetting those
+/// would make a carpark still below its level alert again once its source
+/// answers. Carparks no longer watched are forgotten, so an alert turned
+/// back on later starts afresh.
+@visibleForTesting
+Map<String, int> freeLotsToRemember({
+  required List<String> watched,
+  required Map<String, int> previous,
+  required Map<String, int> current,
+}) => {
+  for (final id in watched) id: ?(current[id] ?? previous[id]),
+};
 
 Map<String, int> _decodeFreeLots(String? text) {
   if (text == null) return {};

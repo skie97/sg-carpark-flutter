@@ -53,4 +53,14 @@ void main() {
     expect(const FindFilters(freeParking: true).matches(info, carOnly), isFalse);
     expect(const FindFilters(nightParking: true).matches(info, carOnly), isTrue);
   });
+
+  test('should_hide_datamall_carparks_when_filtering_on_free_or_night_parking', () {
+    // DataMall says nothing about free or night parking.
+    final mall = dataMallCarpark('1');
+    final mallLive = _live({LotType.car: const LotCount.freeOnly(50)});
+
+    expect(const FindFilters().matches(mall, mallLive), isTrue);
+    expect(const FindFilters(freeParking: true).matches(mall, mallLive), isFalse);
+    expect(const FindFilters(nightParking: true).matches(mall, mallLive), isFalse);
+  });
 }

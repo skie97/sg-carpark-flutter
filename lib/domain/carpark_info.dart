@@ -1,11 +1,9 @@
+part of 'carpark.dart';
+
 /// Static information about one HDB carpark, from the bundled
 /// `assets/carparks.json` (built by `tool/build_carparks_json.dart` from the
 /// HDB Carpark Information dataset, with coordinates already in WGS84).
-library;
-
-import 'package:latlong2/latlong.dart';
-
-class CarparkInfo {
+final class CarparkInfo extends Carpark {
   const CarparkInfo({
     required this.number,
     required this.address,
@@ -23,7 +21,14 @@ class CarparkInfo {
   /// The carpark number, e.g. `BE12`; joins to the live feed's `carpark_number`.
   final String number;
   final String address;
+  @override
   final LatLng location;
+
+  @override
+  String get id => number;
+
+  @override
+  String get name => address;
 
   /// Free-text fields shown as-is, e.g. `MULTI-STOREY CAR PARK`, `WHOLE DAY`,
   /// `SUN & PH FR 7AM-10.30PM`.

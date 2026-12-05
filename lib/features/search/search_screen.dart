@@ -3,20 +3,21 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/router.dart';
-import '../../data/carpark_directory.dart';
+import '../../data/carpark_lookup.dart';
 import '../../data/recent_searches_store.dart';
 import '../../data/user_location.dart';
-import '../../domain/carpark_info.dart';
+import '../../domain/carpark.dart';
 import '../../domain/carpark_search.dart';
 import '../common/carpark_row.dart';
 import '../common/live_widgets.dart';
 
-/// Search by carpark number (prefix) or street (substring), with live lots.
+/// Search by carpark number (prefix), street or mall name (substring), with
+/// live lots.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
   @visibleForTesting
-  static Key resultKey(String number) => ValueKey('search-result-$number');
+  static Key resultKey(String id) => ValueKey('search-result-$id');
 
   /// Long result lists are cut here; a more specific query narrows them.
   static const maximumResults = 100;
@@ -41,9 +42,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
-  void _open(CarparkInfo carpark) {
+  void _open(Carpark carpark) {
     ref.read(recentSearchesProvider.notifier).add(_query.text);
-    context.push(Routes.carpark(carpark.number));
+    context.push(Routes.carpark(carpark.id));
   }
 
   @override
@@ -57,7 +58,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           textInputAction: TextInputAction.search,
           onSubmitted: (q) => ref.read(recentSearchesProvider.notifier).add(q),
           decoration: const InputDecoration(
-            hintText: 'Carpark no. or street',
+            hintText: 'Carpark no., street or mall',
             border: InputBorder.none,
           ),
         ),
@@ -115,7 +116,10 @@ class _RecentSearches extends ConsumerWidget {
     if (recent.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(24),
-        child: Text('Try a carpark number like BE12, or a street like Bedok North.'),
+        child: Text(
+          'Try a carpark number like BE12, a street like Bedok North, '
+          'or a mall like Suntec City.',
+        ),
       );
     }
     return ListView(
@@ -143,11 +147,11 @@ class _Results extends ConsumerWidget {
 
   final String query;
   final SearchMode mode;
-  final ValueChanged<CarparkInfo> onOpen;
+  final ValueChanged<Carpark> onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final directory = ref.watch(carparkDirectoryProvider);
+    final directory = ref.watch(carparksProvider);
     final carparks = directory.value;
     if (carparks == null) {
       return Center(
@@ -167,7 +171,7 @@ class _Results extends ConsumerWidget {
     return ListView.builder(
       itemCount: results.length.clamp(0, SearchScreen.maximumResults),
       itemBuilder: (_, index) => CarparkRow(
-        key: SearchScreen.resultKey(results[index].number),
+        key: SearchScreen.resultKey(results[index].id),
         carpark: results[index],
         from: location,
         onTap: () => onOpen(results[index]),
